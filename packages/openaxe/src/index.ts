@@ -102,13 +102,11 @@ const cli = yargs(args)
       import("./cli/cmd/run").then((m) => m.RunCommand),
     ),
   )
-  .command(lazyCommand("generate", false, undefined, () => import("./cli/cmd/generate").then((m) => m.GenerateCommand)))
   .command(
     lazyCommand("debug", "debugging and troubleshooting tools", undefined, () =>
       import("./cli/cmd/debug").then((m) => m.DebugCommand),
     ),
   )
-  .command(lazyCommand("console", false, undefined, () => import("./cli/cmd/account").then((m) => m.ConsoleCommand)))
   .command(
     lazyCommand("providers", "manage AI providers and credentials", ["auth"], () =>
       import("./cli/cmd/providers").then((m) => m.ProvidersCommand),
