@@ -20,7 +20,13 @@ export type PluginRoute = {
   data?: Record<string, unknown>
 }
 
-export type Route = HomeRoute | SessionRoute | PluginRoute
+export type ExtensionsRoute = {
+  type: "extensions"
+  // ponytail: no back-stack in navigate() — the opener captures where to return on Esc
+  returnTo?: Route
+}
+
+export type Route = HomeRoute | SessionRoute | PluginRoute | ExtensionsRoute
 
 export const { use: useRoute, provider: RouteProvider } = createSimpleContext({
   name: "Route",

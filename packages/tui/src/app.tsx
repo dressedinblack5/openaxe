@@ -24,6 +24,7 @@ import {
   Show,
   on,
 } from "solid-js"
+import { unwrap } from "solid-js/store"
 import { TuiPathsProvider, TuiStartupProvider, TuiTerminalEnvironmentProvider } from "./context/runtime"
 import { DialogProvider, useDialog } from "./ui/dialog"
 import { DialogProvider as DialogProviderList } from "./component/dialog-provider"
@@ -52,6 +53,7 @@ import { DialogConsoleOrg } from "./component/dialog-console-org"
 import { ThemeProvider, useTheme } from "./context/theme"
 import { Home } from "./routes/home"
 import { Session } from "./routes/session"
+import { ExtensionsScreen } from "./extensions/extensions-screen"
 import { PromptHistoryProvider } from "./component/prompt/history"
 import { FrecencyProvider } from "./component/prompt/frecency"
 import { PromptStashProvider } from "./component/prompt/stash"
@@ -506,6 +508,10 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
       if (routeData.type === "plugin") {
         renderer.setTerminalTitle(`AX | ${routeData.id}`)
       }
+
+      if (routeData.type === "extensions") {
+        renderer.setTerminalTitle("OpenAxe")
+      }
     }, 100)
   })
 
@@ -823,6 +829,24 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
         slashName: "status",
         run: () => {
           dialog.replace(() => <DialogStatus />)
+        },
+        category: "System",
+      },
+      {
+        name: "extensions.show",
+        title: "View extensions",
+        slashName: "extensions",
+        run: () => {
+          // ponytail: route-only — dialog.replace rendered a second copy on top of the route
+          const from = route.data
+          // Snapshot the opener: route.data is the live store (Solid mutates it
+          // in place on navigate), so storing it — or even unwrap() of it —
+          // as returnTo would alias live state (self-cycle) and Esc would
+          // navigate back to the extensions route itself.
+          route.navigate({
+            type: "extensions",
+            returnTo: from.type === "extensions" ? undefined : structuredClone(unwrap(from)),
+          })
         },
         category: "System",
       },
@@ -1207,6 +1231,9 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
           <Switch>
             <Match when={route.data.type === "home"}>
               <Home />
+            </Match>
+            <Match when={route.data.type === "extensions"}>
+              <ExtensionsScreen />
             </Match>
             <Match when={route.data.type === "session"}>
               <Show when={route.data.type === "session" ? route.data.sessionID : undefined} keyed>
