@@ -22,7 +22,7 @@ import type { Agent } from "../../src/agent/agent"
 import { MessageV2 } from "../../src/session/message-v2"
 import { SessionID, MessageID } from "../../src/session/schema"
 import { RuntimeFlags } from "@/effect/runtime-flags"
-import { RuntimeExtensionLayer, RuntimeExtensionService } from "@/runtime/extension"
+import { RuntimeExtensionService } from "@/runtime/extension"
 import type { RuntimeExtension } from "@/runtime/types"
 import { LLMEvent } from "@opencode-ai/llm"
 import { LLMAISDK } from "@/session/llm/ai-sdk"
@@ -85,7 +85,6 @@ function llmLayerWithExecutor(executor: Layer.Layer<RequestExecutor.Service>, fl
     Layer.provide(Plugin.defaultLayer),
     Layer.provide(LLMClient.layer.pipe(Layer.provide(Layer.mergeAll(executor, WebSocketExecutor.layer)))),
     Layer.provide(RuntimeFlags.layer(flags)),
-    Layer.provide(RuntimeExtensionLayer),
   )
 }
 
@@ -1099,7 +1098,6 @@ describe("session.llm.stream", () => {
             Layer.provide(Plugin.defaultLayer),
             Layer.provide(failingNativeClient),
             Layer.provide(RuntimeFlags.layer({ experimentalNativeLlm: false })),
-            Layer.provide(RuntimeExtensionLayer),
           ),
           {
             user: {
@@ -1966,14 +1964,16 @@ describe("session.llm.stream", () => {
           model: { providerID: runtimeModel.providerID, modelID: runtimeModel.id },
         } satisfies SessionV1.User
 
-        const layer = LLM.layer.pipe(
-          Layer.provide(Auth.defaultLayer),
-          Layer.provide(Config.defaultLayer),
-          Layer.provide(Provider.defaultLayer),
-          Layer.provide(Plugin.defaultLayer),
-          Layer.provide(LLMClient.layer.pipe(Layer.provide(Layer.mergeAll(RequestExecutor.defaultLayer, WebSocketExecutor.layer)))),
-          Layer.provide(RuntimeFlags.layer({})),
-          Layer.provide(fakeRuntimeLayer),
+        const layer = Layer.merge(
+          LLM.layer.pipe(
+            Layer.provide(Auth.defaultLayer),
+            Layer.provide(Config.defaultLayer),
+            Layer.provide(Provider.defaultLayer),
+            Layer.provide(Plugin.defaultLayer),
+            Layer.provide(LLMClient.layer.pipe(Layer.provide(Layer.mergeAll(RequestExecutor.defaultLayer, WebSocketExecutor.layer)))),
+            Layer.provide(RuntimeFlags.layer({})),
+          ),
+          fakeRuntimeLayer,
         )
 
         const chunk = yield* collectWith(layer, {
@@ -2005,14 +2005,16 @@ describe("session.llm.stream", () => {
             },
           },
         } as unknown as RuntimeExtension
-        const layer = LLM.layer.pipe(
-          Layer.provide(Auth.defaultLayer),
-          Layer.provide(Config.defaultLayer),
-          Layer.provide(Provider.defaultLayer),
-          Layer.provide(Plugin.defaultLayer),
-          Layer.provide(LLMClient.layer.pipe(Layer.provide(Layer.mergeAll(RequestExecutor.defaultLayer, WebSocketExecutor.layer)))),
-          Layer.provide(RuntimeFlags.layer({})),
-          Layer.provide(Layer.mock(RuntimeExtensionService, { get: () => Effect.succeed(extension), list: () => Effect.succeed([extension]), register: () => Effect.void })),
+        const layer = Layer.merge(
+          LLM.layer.pipe(
+            Layer.provide(Auth.defaultLayer),
+            Layer.provide(Config.defaultLayer),
+            Layer.provide(Provider.defaultLayer),
+            Layer.provide(Plugin.defaultLayer),
+            Layer.provide(LLMClient.layer.pipe(Layer.provide(Layer.mergeAll(RequestExecutor.defaultLayer, WebSocketExecutor.layer)))),
+            Layer.provide(RuntimeFlags.layer({})),
+          ),
+          Layer.mock(RuntimeExtensionService, { get: () => Effect.succeed(extension), list: () => Effect.succeed([extension]), register: () => Effect.void }),
         )
         const sessionID = SessionID.make("session-test-runtime-attachment")
         yield* collectWith(layer, {
@@ -2041,14 +2043,16 @@ describe("session.llm.stream", () => {
           model: { providerID: badModel.providerID, modelID: badModel.id },
         } satisfies SessionV1.User
 
-        const layer = LLM.layer.pipe(
-          Layer.provide(Auth.defaultLayer),
-          Layer.provide(Config.defaultLayer),
-          Layer.provide(Provider.defaultLayer),
-          Layer.provide(Plugin.defaultLayer),
-          Layer.provide(LLMClient.layer.pipe(Layer.provide(Layer.mergeAll(RequestExecutor.defaultLayer, WebSocketExecutor.layer)))),
-          Layer.provide(RuntimeFlags.layer({})),
-          Layer.provide(fakeRuntimeLayer),
+        const layer = Layer.merge(
+          LLM.layer.pipe(
+            Layer.provide(Auth.defaultLayer),
+            Layer.provide(Config.defaultLayer),
+            Layer.provide(Provider.defaultLayer),
+            Layer.provide(Plugin.defaultLayer),
+            Layer.provide(LLMClient.layer.pipe(Layer.provide(Layer.mergeAll(RequestExecutor.defaultLayer, WebSocketExecutor.layer)))),
+            Layer.provide(RuntimeFlags.layer({})),
+          ),
+          fakeRuntimeLayer,
         )
 
         const exit = yield* collectWith(layer, {
