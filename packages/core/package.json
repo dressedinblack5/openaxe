@@ -9,7 +9,7 @@
     "db": "bun drizzle-kit",
     "migration": "bun run script/migration.ts",
     "fix-node-pty": "bun run script/fix-node-pty.ts",
-    "test": "bun test --timeout 60000 --only-failures",
+    "test": "bun test --timeout 30000 --only-failures",
     "typecheck": "tsgo --noEmit"
   },
   "bin": {},
@@ -48,7 +48,7 @@
     "@parcel/watcher-win32-arm64": "2.5.1",
     "@parcel/watcher-win32-x64": "2.5.1",
     "@tsconfig/bun": "1.0.9",
-    "@types/bun": "1.3.13",
+    "@types/bun": "1.3.14",
     "@types/cross-spawn": "6.0.6",
     "@types/node": "24.12.2",
     "@types/npmcli__arborist": "6.3.3",

@@ -10,7 +10,7 @@ For development guidance — module layout, Effect v4 rules, LSP native tooling,
 
 ```bash
 bun dev              # Start TUI dev server (primary, no binary)
-bun test             # Run tests (--timeout 60000)
+bun test             # Run tests (--timeout 30000)
 bun run typecheck    # TypeScript check via tsgo
 bun run build        # Build binary via script/build.ts (distribution only)
 ```
