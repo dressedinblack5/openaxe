@@ -1,30 +1,39 @@
-import { existsSync, mkdirSync, copyFileSync } from "node:fs"
+import { mkdir, copyFile, access } from "node:fs/promises"
 import { join, dirname } from "node:path"
 import { platform, tmpdir } from "node:os"
 import { fileURLToPath } from "node:url"
 
 const LIB_NAME = platform() === "win32" ? "opentui.dll" : `libopentui.${platform() === "darwin" ? "dylib" : "so"}`
 
-function stageLib(libPath: string): string {
+async function exists(p: string): Promise<boolean> {
+  try {
+    await access(p)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function stageLib(libPath: string): Promise<string> {
   if (platform() !== "win32" || !libPath.startsWith("\\\\")) return libPath
   const stagedDir = join(tmpdir(), "openaxe-native-lib")
-  mkdirSync(stagedDir, { recursive: true })
+  await mkdir(stagedDir, { recursive: true })
   const staged = join(stagedDir, LIB_NAME)
   try {
-    copyFileSync(libPath, staged)
+    await copyFile(libPath, staged)
     return staged
   } catch {
     return libPath
   }
 }
 
-export function ensureNativeLib(): string | null {
+export async function ensureNativeLib(): Promise<string | null> {
   const execPath = process.execPath
   if (execPath && execPath !== "") {
     const libPath = join(dirname(execPath), LIB_NAME)
-    if (existsSync(libPath)) return stageLib(libPath)
+    if (await exists(libPath)) return stageLib(libPath)
   }
   const pkgBinPath = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "bin", LIB_NAME)
-  if (existsSync(pkgBinPath)) return stageLib(pkgBinPath)
+  if (await exists(pkgBinPath)) return stageLib(pkgBinPath)
   return null
 }

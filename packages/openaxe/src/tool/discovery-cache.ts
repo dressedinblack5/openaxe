@@ -1,8 +1,8 @@
 import path from "path"
-import { statSync } from "fs"
 import { Effect, Option, Schema } from "effect"
 import { Global } from "@opencode-ai/core/global"
 import { Flock } from "@opencode-ai/core/util/flock"
+import { FSUtil } from "@opencode-ai/core/fs-util"
 import { Filesystem } from "@/util/filesystem"
 
 // Disk-memoized manifest for the V1 external-tool discovery scan in
@@ -13,7 +13,7 @@ import { Filesystem } from "@/util/filesystem"
 // files that do not register tools) entirely when nothing changed.
 
 const CACHE_FILE = "tool-discovery-cache.json"
-const CACHE_VERSION = 1
+const CACHE_VERSION = 2
 const LOCK_TIMEOUT_MS = 5_000
 
 export type FileSignature = {
@@ -83,12 +83,17 @@ function lock(file: string) {
   return `tool-discovery:${file}`
 }
 
-// Sync stat of a path (file or directory), keyed by mtime+size.
-export function statPath(p: string): FileSignature | undefined {
-  const stat = statSync(p, { bigint: true, throwIfNoEntry: false })
-  if (!stat) return undefined
-  return { mtimeNs: stat.mtimeNs.toString(), size: Number(stat.size) }
-}
+// Async stat of a path (file or directory), keyed by mtime+size, over the
+// FSUtil Effect service (no sync fs in the discovery hot path).
+// mtimeNs now carries epoch-millis (was bigint ns); the cache version bump
+// forces one cold rescan so old ns signatures never compare equal.
+export const statPath = Effect.fn("DiscoveryCache.statPath")(function* (p: string) {
+  const fs = yield* FSUtil.Service
+  const info = yield* fs.stat(p).pipe(Effect.catch(() => Effect.succeed(undefined)))
+  if (!info) return undefined
+  const mtimeMs = Option.isSome(info.mtime) ? info.mtime.value.getTime() : 0
+  return { mtimeNs: String(mtimeMs), size: Number(info.size) } as FileSignature
+})
 
 export function sameSignature(a: FileSignature, b: FileSignature) {
   return a.mtimeNs === b.mtimeNs && a.size === b.size

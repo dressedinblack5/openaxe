@@ -5,7 +5,7 @@ import { WorkspaceContext } from "@/control-plane/workspace-context"
 import { InstanceRef } from "@/effect/instance-ref"
 import { disposeInstance } from "@/effect/instance-registry"
 import { FSUtil } from "@opencode-ai/core/fs-util"
-import { Context, Deferred, Duration, Effect, Exit, Layer, Scope } from "effect"
+import { Context, Deferred, Duration, Effect, Exit, Layer } from "effect"
 import { type InstanceContext } from "./instance-context"
 import { InstanceBootstrap } from "./bootstrap-service"
 import { InstanceBootstrap as InstanceBootstrapGraph } from "./bootstrap"
@@ -40,7 +40,6 @@ export const layer: Layer.Layer<Service, never, Project.Service | InstanceBootst
   Effect.gen(function* () {
     const project = yield* Project.Service
     const bootstrap = yield* InstanceBootstrap.Service
-    const scope = yield* Scope.Scope
     const cache = new Map<string, Entry>()
 
     const boot = (input: LoadInput & { directory: string }) =>
@@ -124,8 +123,10 @@ export const layer: Layer.Layer<Service, never, Project.Service | InstanceBootst
           yield* Effect.gen(function* () {
             yield* Effect.logInfo("creating instance", { directory: directory })
             yield* completeLoad(directory, input, entry)
-          }).pipe(Effect.forkIn(scope, { startImmediately: true }))
-          return yield* restore(Deferred.await(entry.deferred))
+          }).pipe(Effect.forkChild)
+          return yield* restore(Deferred.await(entry.deferred)).pipe(
+            Effect.onInterrupt(() => removeEntry(directory, entry).pipe(Effect.asVoid)),
+          )
         }),
       ).pipe(Effect.withSpan("InstanceStore.load"))
     }
@@ -145,8 +146,10 @@ export const layer: Layer.Layer<Service, never, Project.Service | InstanceBootst
               yield* emitDisposed({ directory, project: input.project?.id })
             }
             yield* completeLoad(directory, input, entry)
-          }).pipe(Effect.forkIn(scope, { startImmediately: true }))
-          return yield* restore(Deferred.await(entry.deferred))
+          }).pipe(Effect.forkChild)
+          return yield* restore(Deferred.await(entry.deferred)).pipe(
+            Effect.onInterrupt(() => removeEntry(directory, entry).pipe(Effect.asVoid)),
+          )
         }),
       ).pipe(Effect.withSpan("InstanceStore.reload"))
     }

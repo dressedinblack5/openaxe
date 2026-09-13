@@ -20,6 +20,7 @@ import pkg from "../package.json"
 const singleFlag = process.argv.includes("--single")
 const baselineFlag = process.argv.includes("--baseline")
 const skipInstall = process.argv.includes("--skip-install")
+const cleanFlag = process.argv.includes("--clean")
 const sourcemapsFlag = process.argv.includes("--sourcemaps")
 const plugin = createSolidTransformPlugin()
 const skipEmbedWebUi = process.argv.includes("--skip-embed-web-ui")
@@ -84,7 +85,12 @@ const tiktokenWasmPath = path.resolve(
 )
 const tiktokenWasmDest = path.resolve(dir, "src/tiktoken_bg.wasm")
 if (fs.existsSync(tiktokenWasmPath)) {
-  fs.copyFileSync(tiktokenWasmPath, tiktokenWasmDest)
+  const destStat = fs.existsSync(tiktokenWasmDest) ? fs.statSync(tiktokenWasmDest) : null
+  // Avoid touching the dest on every run: src/tiktoken_bg.wasm feeds the
+  // up-to-date check below, so a needless copy would defeat the build cache.
+  if (!destStat || fs.statSync(tiktokenWasmPath).mtimeMs > destStat.mtimeMs) {
+    fs.copyFileSync(tiktokenWasmPath, tiktokenWasmDest)
+  }
 }
 
 const embeddedFileMap = skipEmbedWebUi ? null : await createEmbeddedWebUIBundle()
@@ -186,14 +192,65 @@ if (targetsEnv) {
   targets.splice(0, targets.length, ...filtered)
 }
 
-await $`rm -rf dist`
+// Incremental-build cache: skip targets whose outputs are newer than every
+// input, and skip the hoisted platform installs when the lockfile is
+// unchanged. `--clean` restores the old full-wipe behavior. The cache stays
+// correct because every build input participates in the mtime/hash check.
+const buildInputs = ["package.json", "tsconfig.json", "script/build.ts", "script/generate.ts", "src"]
+const rootLockfile = path.resolve(dir, "../../bun.lock")
+const installStamp = path.resolve(dir, "node_modules/.openaxe-build-install-stamp")
+
+async function newestInputMtime(): Promise<number> {
+  let newest = 0
+  for (const input of buildInputs) {
+    const abs = path.resolve(dir, input)
+    if (!fs.existsSync(abs)) continue
+    if (fs.statSync(abs).isDirectory()) {
+      const glob = new Bun.Glob("**/*")
+      for await (const file of glob.scan({ cwd: abs, onlyFiles: true })) {
+        const mtime = fs.statSync(path.join(abs, file)).mtimeMs
+        if (mtime > newest) newest = mtime
+      }
+    } else {
+      const mtime = fs.statSync(abs).mtimeMs
+      if (mtime > newest) newest = mtime
+    }
+  }
+  if (fs.existsSync(rootLockfile)) {
+    const lockMtime = fs.statSync(rootLockfile).mtimeMs
+    if (lockMtime > newest) newest = lockMtime
+  }
+  return newest
+}
+
+async function nativeInstallsUpToDate(): Promise<boolean> {
+  try {
+    const stamp = (await Bun.file(installStamp).text()).trim()
+    return stamp === Bun.hash(await Bun.file(rootLockfile).text()).toString()
+  } catch {
+    return false
+  }
+}
+
+async function markNativeInstallsUpToDate(): Promise<void> {
+  try {
+    await Bun.write(installStamp, Bun.hash(await Bun.file(rootLockfile).text()).toString())
+  } catch {
+    // best-effort: a missing stamp just means installs run next time
+  }
+}
+
+if (cleanFlag) await $`rm -rf dist`
 await $`mkdir -p ${dir}/bin`
 
+const inputMtime = await newestInputMtime()
+
 const binaries: Record<string, string> = {}
-if (!skipInstall) {
+if (!skipInstall && !(await nativeInstallsUpToDate())) {
   await $`bun install --linker hoisted --ignore-scripts --os="*" --cpu="*" @opentui/core@${pkg.dependencies["@opentui/core"]}`
   await $`bun install --linker hoisted --ignore-scripts --os="*" --cpu="*" @parcel/watcher@${pkg.dependencies["@parcel/watcher"]}`
   await $`bun install --linker hoisted --ignore-scripts --os="*" --cpu="*" @ff-labs/fff-bun@${pkg.dependencies["@ff-labs/fff-bun"]}`
+  await markNativeInstallsUpToDate()
 }
 
 function platformSuffix(item: (typeof allTargets)[number]) {
@@ -229,6 +286,12 @@ for (const item of targets) {
   ]
     .filter(Boolean)
     .join("-")
+  const outfile = `dist/${name}/bin/openaxe`
+  if (!cleanFlag && fs.existsSync(outfile) && fs.statSync(outfile).mtimeMs > inputMtime) {
+    console.log(`skipping ${name} (up-to-date)`)
+    binaries[name] = pkg.version
+    continue
+  }
   console.log(`building ${name}`)
   await $`mkdir -p dist/${name}/bin`
 

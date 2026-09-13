@@ -27,7 +27,7 @@ import { McpAuth } from "./auth"
 import { EventV2Bridge } from "@/event-v2-bridge"
 import { TuiEvent } from "@/server/tui-event"
 
-import { Cause, Effect, Exit, Layer, Option, Context, Schema, Stream } from "effect"
+import { Cause, Effect, Exit, Layer, Option, Context, Schema, Scope, Stream } from "effect"
 
 import { EffectBridge } from "@/effect/bridge"
 import { InstanceState } from "@/effect/instance-state"
@@ -116,7 +116,16 @@ export type Status = Schema.Schema.Type<typeof Status>
 
 // Store transports for OAuth servers to allow finishing auth
 type TransportWithAuth = StreamableHTTPClientTransport | SSEClientTransport
+const MAX_PENDING_OAUTH = 100
 const pendingOAuthTransports = new Map<string, TransportWithAuth>()
+
+function setPendingOAuthTransport(key: string, transport: TransportWithAuth) {
+  if (!pendingOAuthTransports.has(key) && pendingOAuthTransports.size >= MAX_PENDING_OAUTH) {
+    const oldest = pendingOAuthTransports.keys().next()
+    if (!oldest.done) pendingOAuthTransports.delete(oldest.value)
+  }
+  pendingOAuthTransports.set(key, transport)
+}
 
 // Prompt cache types
 type PromptInfo = Awaited<ReturnType<MCPClient["listPrompts"]>>["prompts"][number]
@@ -194,7 +203,7 @@ export interface Interface {
   ) => Effect.Effect<Awaited<ReturnType<MCPClient["readResource"]>> | undefined>
   readonly startAuth: (
     mcpName: string,
-  ) => Effect.Effect<{ authorizationUrl: string; oauthState: string }, NotFoundError>
+  ) => Effect.Effect<{ authorizationUrl: string; oauthState: string }, NotFoundError | Failed>
   readonly authenticate: (mcpName: string) => Effect.Effect<Status, NotFoundError>
   readonly finishAuth: (mcpName: string, authorizationCode: string) => Effect.Effect<Status, NotFoundError>
   readonly removeAuth: (mcpName: string) => Effect.Effect<void>
@@ -213,6 +222,7 @@ export const layer = Layer.effect(
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const auth = yield* McpAuth.Service
     const events = yield* EventV2Bridge.Service
+    const scope = yield* Scope.Scope
 
     type Transport = StdioClientTransport | StreamableHTTPClientTransport | SSEClientTransport
 
@@ -314,7 +324,7 @@ export const layer = Layer.effect(
                   })
                   .pipe(Effect.ignore, Effect.as(undefined))
               } else {
-                pendingOAuthTransports.set(key, transport)
+                setPendingOAuthTransport(key, transport)
                 lastStatus = { status: "needs_auth" as const }
                 return events
                   .publish(TuiEvent.ToastShow, {
@@ -773,9 +783,12 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
     }
 
     const tools = Effect.fn("MCP.tools")(function* () {
-      yield* connectAll()
-      const result: Record<string, Tool> = {}
       const s = yield* InstanceState.get(state)
+      // Serve cached defs immediately; pending servers reconnect in the
+      // background (per-server timeout still applies) so a slow server never
+      // blocks tool listing. Fresh defs land via connectOne + watch.
+      yield* connectAll().pipe(Effect.ignore, Effect.forkIn(scope))
+      const result: Record<string, Tool> = {}
 
       const cfg = yield* cfgSvc.get()
       const servers = getMcpServers(cfg.mcp)
@@ -976,16 +989,22 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
       }).pipe(
         Effect.catch((error) => {
           if (error instanceof UnauthorizedError && capturedUrl) {
-            pendingOAuthTransports.set(mcpName, transport)
+            setPendingOAuthTransport(mcpName, transport)
             return Effect.succeed({ authorizationUrl: capturedUrl.toString(), oauthState } satisfies AuthResult)
           }
-          return Effect.die(error)
+          return Effect.logError("MCP OAuth connect failed", {
+            mcp: mcpName,
+            error: String(error),
+          }).pipe(Effect.andThen(Effect.fail(new Failed({ name: mcpName }))))
         }),
       )
     })
 
     const authenticate = Effect.fn("MCP.authenticate")(function* (mcpName: string) {
-      const result = yield* startAuth(mcpName)
+      const result = yield* startAuth(mcpName).pipe(
+        Effect.catchTag("MCPFailed", () => Effect.succeed(undefined)),
+      )
+      if (!result) return { status: "failed", error: `Failed to connect to MCP server: ${mcpName}` } satisfies Status
       if (!result.authorizationUrl) {
         const client = "client" in result ? result.client : undefined
         const mcpConfig = yield* requireMcpConfig(mcpName).pipe(
