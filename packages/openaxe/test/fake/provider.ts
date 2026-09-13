@@ -95,6 +95,7 @@ export function fake(override: Partial<Provider.Interface> & { model?: Provider.
         validateApiKeys: Effect.fn("TestProvider.validateApiKeys")(() =>
           Effect.succeed({}),
         ),
+        refreshRuntimeCatalog: Effect.fn("TestProvider.refreshRuntimeCatalog")(() => Effect.void),
         ...override,
       }),
     ),

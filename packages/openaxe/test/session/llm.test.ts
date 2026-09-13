@@ -22,6 +22,9 @@ import type { Agent } from "../../src/agent/agent"
 import { MessageV2 } from "../../src/session/message-v2"
 import { SessionID, MessageID } from "../../src/session/schema"
 import { RuntimeFlags } from "@/effect/runtime-flags"
+import { RuntimeExtensionLayer, RuntimeExtensionService } from "@/runtime/extension"
+import type { RuntimeExtension } from "@/runtime/types"
+import { LLMEvent } from "@opencode-ai/llm"
 import { LLMAISDK } from "@/session/llm/ai-sdk"
 import { Session as SessionNs } from "@/session/session"
 import { ProviderV2 } from "@opencode-ai/core/provider"
@@ -82,6 +85,7 @@ function llmLayerWithExecutor(executor: Layer.Layer<RequestExecutor.Service>, fl
     Layer.provide(Plugin.defaultLayer),
     Layer.provide(LLMClient.layer.pipe(Layer.provide(Layer.mergeAll(executor, WebSocketExecutor.layer)))),
     Layer.provide(RuntimeFlags.layer(flags)),
+    Layer.provide(RuntimeExtensionLayer),
   )
 }
 
@@ -1095,6 +1099,7 @@ describe("session.llm.stream", () => {
             Layer.provide(Plugin.defaultLayer),
             Layer.provide(failingNativeClient),
             Layer.provide(RuntimeFlags.layer({ experimentalNativeLlm: false })),
+            Layer.provide(RuntimeExtensionLayer),
           ),
           {
             user: {
@@ -1887,4 +1892,178 @@ describe("session.llm.stream", () => {
       }),
     },
   )
+
+  describe("session.llm runtime routing", () => {
+    const runtimeModel = {
+      id: ModelV2.ID.make("runtime:codex:gpt-5.2-codex"),
+      providerID: ProviderV2.ID.make("runtime:codex"),
+      api: { id: "gpt-5.2-codex", url: "", npm: "@opencode-ai/llm" },
+      name: "gpt-5.2-codex (Codex CLI)",
+      capabilities: { toolcall: true, attachment: true, input: { text: true }, output: { text: true } },
+      cost: { input: 0, output: 0, cache: { read: 0, write: 0 } },
+      limit: { context: 200000, output: 32000 },
+      status: { updated: new Date().toISOString() },
+      options: {},
+      headers: {},
+      release_date: "",
+    } as unknown as Provider.Model
+
+    const fakeExtension = {
+      id: "codex",
+      label: "Codex CLI",
+      runtime: {
+        id: "codex",
+        label: "Codex CLI",
+        models: ["gpt-5.2-codex"],
+        checkAuth: () => Effect.succeed(true as const),
+        stream: (input: { model: string }) =>
+          Stream.make(
+            LLMEvent.textStart({ id: "t1" as never }),
+            LLMEvent.textDelta({ id: "t1" as never, text: `routed:${input.model}` }),
+            LLMEvent.textEnd({ id: "t1" as never }),
+            LLMEvent.finish({ reason: "stop" as const }),
+          ),
+      },
+    } as unknown as RuntimeExtension
+
+    const fakeRuntimeLayer = Layer.mock(RuntimeExtensionService, {
+      get: (id: string) =>
+        id === "codex" ? Effect.succeed(fakeExtension) : Effect.die(new Error(`Runtime "${id}" not found`)),
+      list: () => Effect.succeed([fakeExtension]),
+      register: () => Effect.void,
+    })
+
+    const runtimeAgent = {
+      name: "test",
+      mode: "primary",
+      options: {},
+      permission: [{ permission: "*", pattern: "*", action: "allow" }],
+    } satisfies Agent.Info
+
+    const collectWith = (layer: Layer.Layer<LLM.Service>, input: LLM.StreamInput) =>
+      Effect.gen(function* () {
+        const ctx = yield* InstanceRef
+        if (!ctx) return yield* Effect.die("InstanceRef not provided")
+        return yield* Effect.promise(() =>
+          Effect.runPromise(
+            LLM.Service.use((svc) => svc.stream(input).pipe(Stream.runCollect)).pipe(
+              Effect.provide(layer),
+              Effect.provideService(InstanceRef, ctx),
+            ),
+          ),
+        )
+      })
+
+    it.instance("routes runtime:codex model to the runtime adapter without touching the AI SDK", () =>
+      Effect.gen(function* () {
+        const sessionID = SessionID.make("session-test-runtime-routing")
+        const user = {
+          id: MessageID.make("msg_user-runtime-routing"),
+          sessionID,
+          role: "user",
+          time: { created: Date.now() },
+          agent: runtimeAgent.name,
+          model: { providerID: runtimeModel.providerID, modelID: runtimeModel.id },
+        } satisfies SessionV1.User
+
+        const layer = LLM.layer.pipe(
+          Layer.provide(Auth.defaultLayer),
+          Layer.provide(Config.defaultLayer),
+          Layer.provide(Provider.defaultLayer),
+          Layer.provide(Plugin.defaultLayer),
+          Layer.provide(LLMClient.layer.pipe(Layer.provide(Layer.mergeAll(RequestExecutor.defaultLayer, WebSocketExecutor.layer)))),
+          Layer.provide(RuntimeFlags.layer({})),
+          Layer.provide(fakeRuntimeLayer),
+        )
+
+        const chunk = yield* collectWith(layer, {
+          user,
+          sessionID,
+          model: runtimeModel,
+          agent: runtimeAgent,
+          system: [],
+          messages: [{ role: "user", content: "Hello runtime" }],
+          tools: {},
+          cwd: "/tmp",
+        })
+        const all = Array.from(chunk as unknown as Iterable<LLMEvent>)
+        const hasRouted = all.some((e) => LLMEvent.is.textDelta(e) && (e as unknown as { text: string }).text.includes("routed:runtime:codex"))
+        expect(hasRouted).toBe(true)
+      }),
+    )
+
+    it.instance("forwards user file parts to the runtime adapter", () =>
+      Effect.gen(function* () {
+        let received: unknown
+        const extension = {
+          ...fakeExtension,
+          runtime: {
+            ...fakeExtension.runtime,
+            stream: (input: unknown) => {
+              received = input
+              return Stream.make(LLMEvent.finish({ reason: "stop" as const }))
+            },
+          },
+        } as unknown as RuntimeExtension
+        const layer = LLM.layer.pipe(
+          Layer.provide(Auth.defaultLayer),
+          Layer.provide(Config.defaultLayer),
+          Layer.provide(Provider.defaultLayer),
+          Layer.provide(Plugin.defaultLayer),
+          Layer.provide(LLMClient.layer.pipe(Layer.provide(Layer.mergeAll(RequestExecutor.defaultLayer, WebSocketExecutor.layer)))),
+          Layer.provide(RuntimeFlags.layer({})),
+          Layer.provide(Layer.mock(RuntimeExtensionService, { get: () => Effect.succeed(extension), list: () => Effect.succeed([extension]), register: () => Effect.void })),
+        )
+        const sessionID = SessionID.make("session-test-runtime-attachment")
+        yield* collectWith(layer, {
+          user: { id: MessageID.make("msg_user-runtime-attachment"), sessionID, role: "user", time: { created: Date.now() }, agent: runtimeAgent.name, model: { providerID: runtimeModel.providerID, modelID: runtimeModel.id } },
+          sessionID,
+          model: runtimeModel,
+          agent: runtimeAgent,
+          system: [],
+          messages: [{ role: "user", content: [{ type: "text", text: "Describe it" }, { type: "file", data: "data:image/png;base64,aGVsbG8=", mediaType: "image/png", filename: "paste.png" }] }],
+          tools: {},
+        })
+        expect(received).toMatchObject({ attachments: [{ data: "data:image/png;base64,aGVsbG8=", mime: "image/png", filename: "paste.png" }] })
+      }),
+    )
+
+    it.instance("unknown runtime adapter defects (bad catalog)", () =>
+      Effect.gen(function* () {
+        const badModel = { ...runtimeModel, id: ModelV2.ID.make("runtime:does-not-exist:some-model") } as unknown as Provider.Model
+        const sessionID = SessionID.make("session-test-runtime-unknown")
+        const user = {
+          id: MessageID.make("msg_user-runtime-unknown"),
+          sessionID,
+          role: "user",
+          time: { created: Date.now() },
+          agent: runtimeAgent.name,
+          model: { providerID: badModel.providerID, modelID: badModel.id },
+        } satisfies SessionV1.User
+
+        const layer = LLM.layer.pipe(
+          Layer.provide(Auth.defaultLayer),
+          Layer.provide(Config.defaultLayer),
+          Layer.provide(Provider.defaultLayer),
+          Layer.provide(Plugin.defaultLayer),
+          Layer.provide(LLMClient.layer.pipe(Layer.provide(Layer.mergeAll(RequestExecutor.defaultLayer, WebSocketExecutor.layer)))),
+          Layer.provide(RuntimeFlags.layer({})),
+          Layer.provide(fakeRuntimeLayer),
+        )
+
+        const exit = yield* collectWith(layer, {
+          user,
+          sessionID,
+          model: badModel,
+          agent: runtimeAgent,
+          system: [],
+          messages: [{ role: "user", content: "Hello" }],
+          tools: {},
+          cwd: "/tmp",
+        }).pipe(Effect.exit)
+
+        expect(Exit.isFailure(exit)).toBe(true)
+      }),
+    )
+  })
 })

@@ -166,6 +166,7 @@ async function renderFooter(
     state?: FooterState
     onCycle?: () => void
     onSubmit?: (prompt: RunPrompt) => boolean
+    onInterrupt?: () => boolean
   } = {},
 ) {
   const [view] = createSignal<FooterView>({ type: "prompt" })
@@ -203,7 +204,7 @@ async function renderFooter(
           onQuestionReply={() => {}}
           onQuestionReject={() => {}}
           onCycle={input.onCycle ?? (() => {})}
-          onInterrupt={() => false}
+          onInterrupt={input.onInterrupt ?? (() => false)}
           onEditorOpen={async () => undefined}
           onInputClear={() => {}}
           onExit={() => {}}
@@ -1362,5 +1363,63 @@ test("direct variant panel renders current variant selector", async () => {
     expectPaletteList(list, 1)
   } finally {
     app.renderer.destroy()
+  }
+})
+
+test("direct footer fires onInterrupt immediately on first Esc when running", async () => {
+  let interruptCalled = false
+  const app = await renderFooter({
+    state: footerState({ phase: "running" })(),
+    onInterrupt: () => {
+      interruptCalled = true
+      return true
+    },
+  })
+
+  try {
+    await app.renderOnce()
+
+    // Press Escape once
+    app.mockInput.pressKey("escape")
+    await app.renderOnce()
+
+    // Verify onInterrupt was called exactly once
+    expect(interruptCalled).toBe(true)
+
+    // Verify the notice shows interrupting
+    const frame = app.captureCharFrame()
+    expect(frame).toContain("interrupting")
+
+  } finally {
+    app.renderer.currentFocusedRenderable?.blur()
+    app.renderer.currentFocusedEditor?.blur()
+    app.cleanup()
+  }
+})
+
+test("direct footer does nothing on Esc when not running", async () => {
+  let interruptCalled = false
+  const app = await renderFooter({
+    state: footerState({ phase: "idle" })(),
+    onInterrupt: () => {
+      interruptCalled = true
+      return true
+    },
+  })
+
+  try {
+    await app.renderOnce()
+
+    // Press Escape once
+    app.mockInput.pressKey("escape")
+    await app.renderOnce()
+
+    // Verify onInterrupt was NOT called
+    expect(interruptCalled).toBe(false)
+
+  } finally {
+    app.renderer.currentFocusedRenderable?.blur()
+    app.renderer.currentFocusedEditor?.blur()
+    app.cleanup()
   }
 })
