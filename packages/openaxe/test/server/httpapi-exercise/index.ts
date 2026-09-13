@@ -261,6 +261,33 @@ const scenarios: Scenario[] = [
     .status(204, undefined, "status"),
   http.protected.get("/provider", "provider.list").skipEffect().json(),
   http.protected.get("/provider/auth", "provider.auth").json(),
+  http.protected.get("/runtime", "runtime.list").json(200, array),
+  http.protected
+    .get("/runtime/{id}", "runtime.get")
+    .at((ctx) => ({ path: route("/runtime/{id}", { id: "codex" }), headers: ctx.headers() }))
+    .json(200, (body) => {
+      object(body)
+      check(body.id === "codex", "runtime get should return the requested runtime")
+    }),
+  http.protected
+    .post("/runtime/{id}/install", "runtime.install")
+    .at((ctx) => ({ path: route("/runtime/{id}/install", { id: "httpapi-missing" }), headers: ctx.headers(), body: {} }))
+    .status(400),
+  http.protected
+    .post("/runtime/{id}/login", "runtime.login")
+    .at((ctx) => ({ path: route("/runtime/{id}/login", { id: "httpapi-missing" }), headers: ctx.headers() }))
+    .status(400),
+  http.protected
+    .post("/runtime/{id}/logout", "runtime.logout")
+    .at((ctx) => ({ path: route("/runtime/{id}/logout", { id: "httpapi-missing" }), headers: ctx.headers() }))
+    .status(400),
+  http.protected
+    .post("/runtime/{id}/refresh", "runtime.refresh")
+    .at((ctx) => ({ path: route("/runtime/{id}/refresh", { id: "codex" }), headers: ctx.headers() }))
+    .json(200, (body) => {
+      object(body)
+      check(body.id === "codex", "runtime refresh should return the refreshed runtime")
+    }),
   http.protected
     .post("/provider/{providerID}/oauth/authorize", "provider.oauth.authorize")
     .at((ctx) => ({

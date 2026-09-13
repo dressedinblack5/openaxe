@@ -24,7 +24,8 @@ import { SessionID } from "@/session/schema"
 import { Auth } from "@/auth"
 import { EffectBridge } from "@/effect/bridge"
 import { RuntimeFlags } from "@/effect/runtime-flags"
-import { RuntimeExtensionService, RuntimeExtensionLayer, node as runtimeExtNode } from "@/runtime/extension"
+import { RuntimeExtensionService, node as runtimeExtNode } from "@/runtime/extension"
+import { RuntimeNotFoundError } from "@/runtime/errors"
 import { getOrUndefined } from "effect/Option"
 import { OtelTracer } from "@effect/opentelemetry/Tracer"
 import { LLMAISDK } from "./llm/ai-sdk"
@@ -73,7 +74,6 @@ const live: Layer.Layer<
   | EventV2Bridge.Service
   | LLMClientService
   | RuntimeFlags.Service
-  | RuntimeExtensionService
 > = Layer.effect(
   Service,
   Effect.gen(function* () {
@@ -85,7 +85,6 @@ const live: Layer.Layer<
     const events = yield* EventV2Bridge.Service
     const llmClient = yield* LLMClient.Service
     const flags = yield* RuntimeFlags.Service
-    const runtimeExt = yield* RuntimeExtensionService
 
     const run = Effect.fn("LLM.run")(function* (input: StreamRequest) {
       yield* Effect.logInfo("stream", {
@@ -102,6 +101,12 @@ const live: Layer.Layer<
       // runtime models never attempt SDK package resolution.
       if (input.model.id.startsWith("runtime:")) {
         const adapterId = input.model.id.split(":")[1] ?? ""
+        const runtimeExt = getOrUndefined(yield* Effect.serviceOption(RuntimeExtensionService))
+        if (!runtimeExt)
+          return yield* new RuntimeNotFoundError({
+            message: `Runtime "${adapterId}" not found`,
+            runtimeId: adapterId,
+          })
         const ext = yield* runtimeExt.get(adapterId)
         yield* Effect.logInfo("llm runtime selected", {
           "llm.runtime": "external",
@@ -450,7 +455,6 @@ export const defaultLayer = Layer.suspend(() =>
       LLMClient.layer.pipe(Layer.provide(Layer.mergeAll(RequestExecutor.defaultLayer, WebSocketExecutor.layer))),
     ),
     Layer.provide(RuntimeFlags.defaultLayer),
-    Layer.provide(RuntimeExtensionLayer),
   ),
 )
 

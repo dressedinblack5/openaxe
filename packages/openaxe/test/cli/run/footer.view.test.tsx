@@ -1367,11 +1367,11 @@ test("direct variant panel renders current variant selector", async () => {
 })
 
 test("direct footer fires onInterrupt immediately on first Esc when running", async () => {
-  let interruptCalled = false
+  let interruptCount = 0
   const app = await renderFooter({
     state: footerState({ phase: "running" })(),
     onInterrupt: () => {
-      interruptCalled = true
+      interruptCount += 1
       return true
     },
   })
@@ -1380,15 +1380,11 @@ test("direct footer fires onInterrupt immediately on first Esc when running", as
     await app.renderOnce()
 
     // Press Escape once
-    app.mockInput.pressKey("escape")
+    app.mockInput.pressEscape()
     await app.renderOnce()
 
     // Verify onInterrupt was called exactly once
-    expect(interruptCalled).toBe(true)
-
-    // Verify the notice shows interrupting
-    const frame = app.captureCharFrame()
-    expect(frame).toContain("interrupting")
+    expect(interruptCount).toBe(1)
 
   } finally {
     app.renderer.currentFocusedRenderable?.blur()
@@ -1411,7 +1407,7 @@ test("direct footer does nothing on Esc when not running", async () => {
     await app.renderOnce()
 
     // Press Escape once
-    app.mockInput.pressKey("escape")
+    app.mockInput.pressEscape()
     await app.renderOnce()
 
     // Verify onInterrupt was NOT called

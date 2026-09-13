@@ -94,6 +94,8 @@ describe("codex manager (read-only)", () => {
   })
 
   test("managed root is pure path math (no fs access)", () => {
-    expect(managedRuntimeRoot("C:\\Users\\x")).toBe("C:\\Users\\x\\AppData\\Roaming\\openaxe\\runtimes")
+    const root = process.platform === "win32" ? "C:\\Users\\x" : "/home/x"
+    const expected = process.platform === "win32" ? "C:\\Users\\x\\AppData\\Roaming\\openaxe\\runtimes" : "/home/x/.local/share/openaxe/runtimes"
+    expect(managedRuntimeRoot(root)).toBe(expected)
   })
 })

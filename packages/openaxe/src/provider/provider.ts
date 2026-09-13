@@ -19,6 +19,7 @@ import { Global } from "@opencode-ai/core/global"
 import path from "path"
 import { pathToFileURL } from "url"
 import { Effect, Layer, Context, Schema, Types } from "effect"
+import { getOrUndefined } from "effect/Option"
 import { EffectBridge } from "@/effect/bridge"
 import { InstanceState } from "@/effect/instance-state"
 import { EffectPromise } from "@/effect/promise"
@@ -31,7 +32,7 @@ import { ModelV2 } from "@opencode-ai/core/model"
 import { safeFetch } from "@/util/safe-fetch"
 import { ModelStatus } from "./model-status"
 import { RuntimeFlags } from "@/effect/runtime-flags"
-import { RuntimeExtensionService, RuntimeExtensionLayer, node as runtimeExtNode } from "@/runtime/extension"
+import { RuntimeExtensionService, node as runtimeExtNode } from "@/runtime/extension"
 import { registerRuntimeCatalog } from "@/runtime/catalog"
 import { ProviderError } from "./error"
 
@@ -1315,7 +1316,7 @@ export const layer = Layer.effect(
     const plugin = yield* Plugin.Service
     const modelsDevSvc = yield* ModelsDev.Service
     const runtimeFlags = yield* RuntimeFlags.Service
-    const runtimeExt = yield* RuntimeExtensionService
+    const runtimeExt = getOrUndefined(yield* Effect.serviceOption(RuntimeExtensionService))
 
     const state = yield* InstanceState.make<State>(() =>
       Effect.gen(function* () {
@@ -1741,8 +1742,10 @@ export const layer = Layer.effect(
 
         // Register runtime adapters (Codex, Claude Code, etc.) as pseudo-providers
         // so their models appear in the model picker data-driven.
-        const runtimeExtensions = yield* runtimeExt.list()
-        registerRuntimeCatalog(catalog, providers, runtimeExtensions)
+        if (runtimeExt) {
+          const runtimeExtensions = yield* runtimeExt.list()
+          registerRuntimeCatalog(catalog, providers, runtimeExtensions)
+        }
 
         // Prune catalog to only active providers
         for (const id of Object.keys(catalog)) {
@@ -2240,7 +2243,6 @@ export const defaultLayer = Layer.suspend(() =>
     Layer.provide(Plugin.defaultLayer),
     Layer.provide(ModelsDev.defaultLayer),
     Layer.provide(RuntimeFlags.defaultLayer),
-    Layer.provide(RuntimeExtensionLayer),
   ),
 )
 

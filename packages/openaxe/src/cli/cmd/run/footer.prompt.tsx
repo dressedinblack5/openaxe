@@ -994,7 +994,7 @@ export function createPromptState(input: PromptInput): PromptState {
 
   useBindings(() => ({
     mode: OPENCODE_BASE_MODE,
-    enabled: input.prompt(),
+    enabled: input.prompt() && input.state().phase === "running",
     commands: [
       {
         name: "session.interrupt",
