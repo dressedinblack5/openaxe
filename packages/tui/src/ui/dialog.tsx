@@ -1,7 +1,7 @@
 import { useRenderer, useTerminalDimensions } from "@opentui/solid"
 import { batch, createContext, createEffect, onCleanup, Show, useContext, type JSX, type ParentProps } from "solid-js"
 import { useTheme } from "../context/theme"
-import { RGBA } from "@opentui/core"
+import { Renderable, RGBA } from "@opentui/core"
 import { createStore } from "solid-js/store"
 import { useToast } from "./toast"
 import { Flag } from "@opencode-ai/core/flag/flag"
@@ -81,34 +81,51 @@ function init() {
     onCleanup(popMode)
   })
 
+  let focus: Renderable | null
+  function refocus() {
+    setTimeout(() => {
+      if (!focus) return
+      if (focus.isDestroyed) return
+      function find(item: Renderable) {
+        for (const child of item.getChildren()) {
+          if (child === focus) return true
+          if (find(child)) return true
+        }
+        return false
+      }
+      if (!find(renderer.root)) return
+      focus.focus()
+    }, 1)
+  }
+
+  function close() {
+    if (renderer.getSelection()) renderer.clearSelection()
+    const current = store.stack.at(-1)
+    current?.onClose?.()
+    setStore("stack", store.stack.slice(0, -1))
+    refocus()
+  }
+
   useBindings(() => ({
-    enabled: store.stack.length > 0 && !renderer.getSelection()?.getSelectedText(),
+    enabled: store.stack.length > 0,
     bindings: [
       {
         key: "escape",
         desc: "Close dialog",
         group: "Dialog",
-        cmd: () => {
-          if (renderer.getSelection()) {
-            renderer.clearSelection()
-          }
-          const current = store.stack.at(-1)
-          current?.onClose?.()
-          setStore("stack", store.stack.slice(0, -1))
-        },
+        cmd: close,
       },
+    ],
+  }))
+
+  useBindings(() => ({
+    enabled: store.stack.length > 0 && !renderer.getSelection()?.getSelectedText(),
+    bindings: [
       {
         key: "ctrl+c",
         desc: "Close dialog",
         group: "Dialog",
-        cmd: () => {
-          if (renderer.getSelection()) {
-            renderer.clearSelection()
-          }
-          const current = store.stack.at(-1)
-          current?.onClose?.()
-          setStore("stack", store.stack.slice(0, -1))
-        },
+        cmd: close,
       },
     ],
   }))
@@ -122,9 +139,14 @@ function init() {
         setStore("size", "medium")
         setStore("stack", [])
       })
+      refocus()
     },
     // oxlint-disable-next-line typescript-eslint/no-explicit-any -- replace accepts arbitrary render inputs from plugins
     replace(input: any, onClose?: () => void) {
+      if (store.stack.length === 0) {
+        focus = renderer.currentFocusedRenderable
+        focus?.blur()
+      }
       for (const item of store.stack) {
         if (item.onClose) item.onClose()
       }

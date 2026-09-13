@@ -19,6 +19,7 @@ import { Global } from "@opencode-ai/core/global"
 import path from "path"
 import { pathToFileURL } from "url"
 import { Effect, Layer, Context, Schema, Types } from "effect"
+import { getOrUndefined } from "effect/Option"
 import { EffectBridge } from "@/effect/bridge"
 import { InstanceState } from "@/effect/instance-state"
 import { EffectPromise } from "@/effect/promise"
@@ -31,6 +32,8 @@ import { ModelV2 } from "@opencode-ai/core/model"
 import { safeFetch } from "@/util/safe-fetch"
 import { ModelStatus } from "./model-status"
 import { RuntimeFlags } from "@/effect/runtime-flags"
+import { RuntimeExtensionService, node as runtimeExtNode } from "@/runtime/extension"
+import { registerRuntimeCatalog } from "@/runtime/catalog"
 import { ProviderError } from "./error"
 
 import { mergeDeep } from "../util/merge-deep"
@@ -1139,6 +1142,7 @@ export interface Interface {
   readonly getHealth: (providerID: ProviderV2.ID) => Effect.Effect<ProviderHealth>
   readonly registerCustomModel: (input: CustomModelInput) => Effect.Effect<Model, ModelNotFoundError>
   readonly validateApiKeys: () => Effect.Effect<Record<string, { valid: boolean; error?: string }>>
+  readonly refreshRuntimeCatalog: () => Effect.Effect<void>
 }
 
 interface State {
@@ -1312,6 +1316,7 @@ export const layer = Layer.effect(
     const plugin = yield* Plugin.Service
     const modelsDevSvc = yield* ModelsDev.Service
     const runtimeFlags = yield* RuntimeFlags.Service
+    const runtimeExt = getOrUndefined(yield* Effect.serviceOption(RuntimeExtensionService))
 
     const state = yield* InstanceState.make<State>(() =>
       Effect.gen(function* () {
@@ -1733,6 +1738,13 @@ export const layer = Layer.effect(
             delete providers[providerID]
             continue
           }
+        }
+
+        // Register runtime adapters (Codex, Claude Code, etc.) as pseudo-providers
+        // so their models appear in the model picker data-driven.
+        if (runtimeExt) {
+          const runtimeExtensions = yield* runtimeExt.list()
+          registerRuntimeCatalog(catalog, providers, runtimeExtensions)
         }
 
         // Prune catalog to only active providers
@@ -2199,6 +2211,12 @@ export const layer = Layer.effect(
       return results
     })
 
+    const refreshRuntimeCatalog = () =>
+      InstanceState.invalidate(state).pipe(
+        Effect.flatMap(() => InstanceState.get(state)),
+        Effect.ignore,
+      )
+
     return Service.of({
       list,
       getProvider,
@@ -2211,6 +2229,7 @@ export const layer = Layer.effect(
       getHealth,
       registerCustomModel,
       validateApiKeys,
+      refreshRuntimeCatalog,
     })
   }),
 )
@@ -2253,6 +2272,7 @@ export const node = LayerNode.make(layer, [
   Plugin.node,
   ModelsDev.node,
   RuntimeFlags.node,
+  runtimeExtNode,
 ])
 
 export * as Provider from "./provider"

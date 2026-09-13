@@ -1426,6 +1426,7 @@ export const layer = Layer.effect(
               tools,
               model,
               toolChoice: format.type === "json_schema" ? "required" : undefined,
+              cwd: ctx.worktree !== "/" ? ctx.worktree : ctx.directory,
             })
 
             if (structured !== undefined) {

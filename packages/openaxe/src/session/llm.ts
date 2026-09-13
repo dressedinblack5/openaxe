@@ -24,6 +24,8 @@ import { SessionID } from "@/session/schema"
 import { Auth } from "@/auth"
 import { EffectBridge } from "@/effect/bridge"
 import { RuntimeFlags } from "@/effect/runtime-flags"
+import { RuntimeExtensionService, node as runtimeExtNode } from "@/runtime/extension"
+import { RuntimeNotFoundError } from "@/runtime/errors"
 import { getOrUndefined } from "effect/Option"
 import { OtelTracer } from "@effect/opentelemetry/Tracer"
 import { LLMAISDK } from "./llm/ai-sdk"
@@ -45,6 +47,8 @@ export type StreamInput = {
   tools: Record<string, Tool>
   retries?: number
   toolChoice?: "auto" | "required" | "none"
+  /** Working directory for runtime adapters (Codex CLI etc.). Falls back to process.cwd(). */
+  cwd?: string
 }
 
 export type StreamRequest = StreamInput & {
@@ -91,6 +95,53 @@ const live: Layer.Layer<
         agent: input.agent.name,
         mode: input.agent.mode,
       })
+
+      // Runtime adapter gate: external CLI agents (Codex, Claude Code, etc.)
+      // MUST be before any provider.getLanguage/getProvider/auth resolution so
+      // runtime models never attempt SDK package resolution.
+      if (input.model.id.startsWith("runtime:")) {
+        const adapterId = input.model.id.split(":")[1] ?? ""
+        const runtimeExt = getOrUndefined(yield* Effect.serviceOption(RuntimeExtensionService))
+        if (!runtimeExt)
+          return yield* new RuntimeNotFoundError({
+            message: `Runtime "${adapterId}" not found`,
+            runtimeId: adapterId,
+          })
+        const ext = yield* runtimeExt.get(adapterId)
+        yield* Effect.logInfo("llm runtime selected", {
+          "llm.runtime": "external",
+          "llm.adapter": adapterId,
+          "llm.model": input.model.id,
+          "session.id": input.sessionID,
+        })
+        const lastUserMsg = input.messages.at(-1)
+        const promptText =
+          typeof lastUserMsg?.content === "string"
+            ? lastUserMsg.content
+            : Array.isArray(lastUserMsg?.content)
+              ? lastUserMsg.content
+                  .filter((p): p is { type: "text"; text: string } => p.type === "text")
+                  .map((p) => p.text)
+                  .join("\n")
+              : ""
+        const attachments = Array.isArray(lastUserMsg?.content)
+          ? lastUserMsg.content.flatMap((part) =>
+              part.type === "file"
+                ? [{ data: part.data, mime: part.mediaType, ...(part.filename ? { filename: part.filename } : {}) }]
+                : [],
+            )
+          : []
+        return {
+          type: "runtime" as const,
+          stream: ext.runtime.stream({
+            model: input.model.id,
+            prompt: promptText,
+            attachments,
+            cwd: input.cwd ?? process.cwd(),
+            signal: input.abort,
+          }),
+        }
+      }
 
       const [language, cfg, item, info] = yield* Effect.all(
         [
@@ -373,7 +424,7 @@ const live: Layer.Layer<
 
             const result = yield* run({ ...input, abort: ctrl.signal })
 
-            if (result.type === "native") return result.stream
+            if (result.type === "native" || result.type === "runtime") return result.stream
 
             // Adapter seam: both runtimes expose the same LLMEvent stream. Native
             // already returns one; AI SDK streams are converted here.
@@ -418,6 +469,7 @@ export const node = LayerNode.make(layer, [
   EventV2Bridge.node,
   llmClient,
   RuntimeFlags.node,
+  runtimeExtNode,
 ])
 
 export * as LLM from "./llm"

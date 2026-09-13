@@ -35,6 +35,34 @@ export function parseModel(model: string) {
   }
 }
 
+function shortRuntimeProvider(providerID: string, fallback: string) {
+  if (providerID === "runtime:codex") return "Codex"
+  if (providerID === "runtime:claude") return "Claude"
+  return fallback
+}
+
+function shortRuntimeModel(providerID: string, raw: string) {
+  const base = raw.replace(/\s*\(.*\)\s*$/, "").trim() || raw
+  if (base !== base.toLowerCase()) return base
+  const parts = base.split("-").filter(Boolean)
+  if (parts.length === 0) return base
+  const title = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
+  if (providerID === "runtime:claude") {
+    // ponytail: claude-sonnet-4-6 -> Claude Sonnet 4.6
+    const [head, kind, ...rest] = parts
+    if (!head || !kind) return title(base)
+    return `${title(head)} ${title(kind)}${rest.length ? ` ${rest.join(".")}` : ""}`
+  }
+  // ponytail: gpt-5.6-terra -> GPT-5.6-Terra
+  return parts
+    .map((p) => {
+      if (/^\d/.test(p)) return p
+      if (p === "gpt") return "GPT"
+      return title(p)
+    })
+    .join("-")
+}
+
 export function recentModels(
   model: { providerID: string; modelID: string },
   recent: { providerID: string; modelID: string }[],
@@ -281,9 +309,14 @@ const Local = createSimpleContext({
           }
           const provider = sync.data.provider.find((item) => item.id === value.providerID)
           const info = provider?.models[value.modelID]
+          const isRuntime = value.providerID.startsWith("runtime:")
           return {
-            provider: provider?.name ?? value.providerID,
-            model: info?.name ?? value.modelID,
+            provider: isRuntime
+              ? shortRuntimeProvider(value.providerID, provider?.name ?? value.providerID)
+              : (provider?.name ?? value.providerID),
+            model: isRuntime
+              ? shortRuntimeModel(value.providerID, info?.name ?? value.modelID)
+              : (info?.name ?? value.modelID),
             reasoning: info?.capabilities?.reasoning ?? false,
           }
         }),

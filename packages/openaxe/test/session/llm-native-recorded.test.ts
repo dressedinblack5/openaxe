@@ -274,7 +274,7 @@ const testPluginLayer = Layer.effect(
   ),
 )
 
-function recordedNativeLLMLayer(scenario: RecordedScenario) {
+function recordedNativeLLMLayerWithoutRuntimeExtension(scenario: RecordedScenario) {
   const auth = authLayer(scenario)
   const provider = Provider.layer.pipe(
     Layer.provide(FSUtil.defaultLayer),
@@ -441,7 +441,7 @@ describe("session.llm native recorded", () => {
       test.skip(`${scenario.name}: drives a tool loop to a final text answer`, () => {})
       continue
     }
-    const it = testEffect(recordedNativeLLMLayer(scenario))
+    const it = testEffect(recordedNativeLLMLayerWithoutRuntimeExtension(scenario))
     it.instance(`${scenario.name}: drives a tool loop to a final text answer`, () => driveToolLoop(scenario))
   }
 })

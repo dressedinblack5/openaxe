@@ -228,6 +228,90 @@ const fragmentFailureEnv = LayerNode.buildLayer(root, {
 })
 const itFragmentFailure = testEffect(fragmentFailureEnv)
 
+// Runtime adapters (Codex/Claude CLI) emit text events plus a terminal
+// finish with no step-start/step-finish framing. These layers reproduce that
+// exact shape so a regression here means runLoop would loop and re-invoke
+// the runtime for the same prompt.
+const runtimeShapedLLM = (events: ReadonlyArray<LLMEvent>, calls: { count: number }) =>
+  Layer.succeed(
+    LLM.Service,
+    LLM.Service.of({
+      stream: () => {
+        calls.count += 1
+        return Stream.fromIterable(events)
+      },
+    }),
+  )
+
+const codexCalls = { count: 0 }
+const codexEnv = LayerNode.buildLayer(root, {
+  replacements: [
+    ...replacements,
+    LayerNode.replace(
+      LLM.node,
+      runtimeShapedLLM(
+        [
+          LLMEvent.textStart({ id: "text-1" }),
+          LLMEvent.textDelta({ id: "text-1", text: "TURN_DONE" }),
+          LLMEvent.textEnd({ id: "text-1" }),
+          LLMEvent.finish({ reason: "stop" }),
+        ],
+        codexCalls,
+      ),
+    ),
+  ],
+})
+const itCodex = testEffect(codexEnv)
+
+const claudeCalls = { count: 0 }
+const claudeEnv = LayerNode.buildLayer(root, {
+  replacements: [
+    ...replacements,
+    LayerNode.replace(
+      LLM.node,
+      runtimeShapedLLM(
+        [
+          LLMEvent.textStart({ id: "text-1" }),
+          LLMEvent.textDelta({ id: "text-1", text: "TURN_" }),
+          LLMEvent.textDelta({ id: "text-1", text: "DONE" }),
+          LLMEvent.textEnd({ id: "text-1" }),
+          LLMEvent.finish({ reason: "stop" }),
+        ],
+        claudeCalls,
+      ),
+    ),
+  ],
+})
+const itClaude = testEffect(claudeEnv)
+
+const runtimeShapedTurn = Effect.fn("test.runtimeShapedTurn")(function* (directory: string, expected: string) {
+  const { processors, session, provider } = yield* boot()
+  const chat = yield* session.create({})
+  const parent = yield* user(chat.id, expected)
+  const msg = yield* assistant(chat.id, parent.id, path.resolve(directory))
+  const mdl = yield* provider.getModel(ref.providerID, ref.modelID)
+  const handle = yield* processors.create({ assistantMessage: msg, sessionID: chat.id, model: mdl })
+  const value = yield* handle.process({
+    user: {
+      id: parent.id,
+      sessionID: chat.id,
+      role: "user",
+      time: parent.time,
+      agent: parent.agent,
+      model: { providerID: ref.providerID, modelID: ref.modelID },
+    } satisfies SessionV1.User,
+    sessionID: chat.id,
+    model: mdl,
+    agent: agent(),
+    system: [],
+    messages: [{ role: "user", content: expected }],
+    tools: {},
+  })
+  const parts = yield* MessageV2.parts(msg.id)
+  const stored = yield* MessageV2.get({ sessionID: chat.id, messageID: msg.id })
+  return { value, parts, stored, finish: handle.message.finish }
+})
+
 const boot = Effect.fn("test.boot")(function* () {
   const processors = yield* SessionProcessor.Service
   const session = yield* Session.Service
@@ -1065,6 +1149,44 @@ itProviderError.live("session.processor effect tests fail provider-executed erro
           result: { type: "error", value: "provider boom" },
           provider: { executed: true },
         })
+      }),
+    { config: cfg },
+  ),
+)
+
+itCodex.live("session.processor effect tests persist finish for codex-shaped runtime streams", () =>
+  provideTmpdirInstance(
+    (dir) =>
+      Effect.gen(function* () {
+        const { value, parts, stored, finish } = yield* runtimeShapedTurn(dir, "TURN_DONE")
+        const texts = parts.filter((part): part is SessionV1.TextPart => part.type === "text")
+
+        expect(value).toBe("continue")
+        expect(codexCalls.count).toBe(1)
+        expect(texts).toHaveLength(1)
+        expect(texts[0]?.text).toBe("TURN_DONE")
+        expect(finish).toBe("stop")
+        expect(stored.info.role).toBe("assistant")
+        if (stored.info.role === "assistant") expect(stored.info.finish).toBe("stop")
+      }),
+    { config: cfg },
+  ),
+)
+
+itClaude.live("session.processor effect tests persist finish for claude-shaped runtime streams", () =>
+  provideTmpdirInstance(
+    (dir) =>
+      Effect.gen(function* () {
+        const { value, parts, stored, finish } = yield* runtimeShapedTurn(dir, "TURN_DONE")
+        const texts = parts.filter((part): part is SessionV1.TextPart => part.type === "text")
+
+        expect(value).toBe("continue")
+        expect(claudeCalls.count).toBe(1)
+        expect(texts).toHaveLength(1)
+        expect(texts[0]?.text).toBe("TURN_DONE")
+        expect(finish).toBe("stop")
+        expect(stored.info.role).toBe("assistant")
+        if (stored.info.role === "assistant") expect(stored.info.finish).toBe("stop")
       }),
     { config: cfg },
   ),

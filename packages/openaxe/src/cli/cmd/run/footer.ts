@@ -939,22 +939,21 @@ export class RunFooter implements FooterApi {
     }, 5000)
   }
 
-  // Two-press interrupt: first press shows a hint ("esc again to interrupt"),
-  // second press within 5 seconds fires onInterrupt. The timer resets the
-  // counter if the user doesn't follow through.
+  // Single-press interrupt when running: first press fires onInterrupt immediately.
+  // Preserves two-press exit behavior for when not running or for exit functionality.
   private handleInterrupt = (): boolean => {
-    if (this.isClosed || this.state().phase !== "running") {
+    if (this.isClosed) {
       return false
     }
 
-    const next = this.state().interrupt + 1
-    this.patch({ interrupt: next })
+    const isRunning = this.state().phase === "running"
 
-    if (next < 2) {
-      this.armInterruptTimer()
-      return true
+    // If not running, Esc does nothing for interrupt (preserve original behavior)
+    if (!isRunning) {
+      return false
     }
 
+    // For interrupt when running: fire onInterrupt immediately on first press
     this.clearInterruptTimer()
     this.patch({ interrupt: 0 })
     this.setNotice("interrupting")

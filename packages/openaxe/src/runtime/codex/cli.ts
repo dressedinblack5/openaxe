@@ -1,0 +1,172 @@
+/**
+ * Codex CLI process boundary.
+ *
+ * Runs `codex exec --json` (spawn-per-prompt, Phase 1 — no resume) and streams
+ * the parsed + translated output as `LLMEvent`.
+ *
+ * Error handling:
+ * - CLI missing (spawn failure) → emits a `ProviderError` and completes.
+ * - Non-zero exit with no usable output → emits a `ProviderError`.
+ * - Cancellation (signal aborted) → kills the process tree and emits a
+ *   terminal `Finish` with reason `"unknown"`.
+ */
+import { spawn, stop, type Child } from "@/util/process"
+import type { Stream } from "effect/Stream"
+import { Effect } from "effect"
+import { concat, flatMap, fromIterable, make, scoped, unwrap } from "effect/Stream"
+import { LLMEvent } from "@opencode-ai/llm"
+import { codexBinaryCandidates, isBinaryNotFoundError } from "./binary"
+import { jsonlFrames } from "./jsonl"
+import { translateCodexFrame } from "./translate"
+
+export interface CodexExecOptions {
+  readonly cwd: string
+  /** Short model id, e.g. "gpt-5.2-codex". */
+  readonly model?: string
+  readonly prompt: string
+  /** Paths passed to Codex as vision inputs. */
+  readonly images?: ReadonlyArray<string>
+  readonly signal?: AbortSignal
+  /**
+   * Pinned executable from the coherent resolver. When provided, exactly
+   * this binary is spawned (same one version/auth/status used) instead of
+   * rescanning candidates. Absent preserves the legacy candidate scan.
+   */
+  readonly executable?: string
+  /**
+   * Injected spawner for tests (fake process/spawner boundary). Defaults to
+   * `spawn` from `@/util/process`. Keep the real command vector unchanged.
+   */
+  readonly spawner?: (cmd: string[], opts: Parameters<typeof spawn>[1]) => Child
+}
+
+/** Build the `codex exec --json` argument vector. */
+function codexArgs(options: CodexExecOptions): string[] {
+  const args = ["exec", "--json", "--skip-git-repo-check", "--cd", options.cwd, "--sandbox", "workspace-write"]
+  if (options.model) args.push("--model", options.model)
+  const images = options.images ?? []
+  // Codex 0.154.0 defines --image as `<FILE>...`; a prompt after the last
+  // image flag is consumed as another image and Codex then reads stdin.
+  args.push(options.prompt.trim() || (images.length > 0 ? "Describe the attached image." : options.prompt))
+  for (const image of images) args.push("--image", image)
+  return args
+}
+
+/** Translate one frame into LLMEvents (empty for ignored frames). */
+function eventsForFrame(frame: Record<string, unknown> | null): ReadonlyArray<LLMEvent> {
+  if (frame === null) return []
+  return translateCodexFrame(frame) ?? []
+}
+
+/**
+ * Spawn `codex exec --json` and translate its output into LLMEvents.
+ *
+ * The process is spawned inside a scoped effect so it is killed (taskkill tree
+ * on Windows) if the consumer stops the stream early. Emits text/reasoning/
+ * tool-call events, plus a `provider-error` on CLI failure and a terminal
+ * `finish` (reason "other" on cancellation, else "stop").
+ */
+function spawnWithCandidates(
+  args: string[],
+  opts: Parameters<typeof spawn>[1],
+  spawner: (cmd: string[], o: Parameters<typeof spawn>[1]) => Child,
+): Child {
+  const candidates = codexBinaryCandidates()
+  let lastErr: unknown = undefined
+  for (const bin of candidates) {
+    try {
+      const child = spawner([bin, ...args], opts)
+      if (!child.stdout) {
+        const err = new Error(`ENOENT: ${bin}`)
+        if (!isBinaryNotFoundError(err)) throw err
+        lastErr = err
+        continue
+      }
+      return child
+    } catch (err) {
+      if (!isBinaryNotFoundError(err)) throw err
+      lastErr = err
+    }
+  }
+  return { spawnError: (lastErr as Error) ?? new Error("codex: not found") } as unknown as Child
+}
+
+export function codexExec(options: CodexExecOptions): Stream<LLMEvent, never> {
+  return scoped(
+    unwrap(
+      Effect.gen(function* () {
+        const child = yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            const args = codexArgs(options)
+            const opts = { cwd: options.cwd, stdout: "pipe" as const, stderr: "pipe" as const, abort: options.signal }
+            if (options.spawner) {
+              try {
+                return options.spawner([options.executable ?? "codex", ...args], opts)
+              } catch (err) {
+                return { spawnError: err as Error } as unknown as Child
+              }
+            }
+            // ponytail: pinned executable wins — same install version/auth
+            // probed. Legacy candidate scan only when nothing was resolved.
+            if (options.executable) {
+              try {
+                return spawn([options.executable, ...args], opts)
+              } catch (err) {
+                return { spawnError: err as Error } as unknown as Child
+              }
+            }
+            try {
+              return spawnWithCandidates(args, opts, spawn)
+            } catch (err) {
+              return { spawnError: err as Error } as unknown as Child
+            }
+          }),
+          (child) => Effect.promise(() => stop(child)),
+        )
+
+        if (!child.stdout) {
+          // Spawn failed (missing binary or a fake whose stdout is absent).
+          return make(LLMEvent.providerError({ message: spawnErrorMessage(child), retryable: false }))
+        }
+
+        // stderr is captured to include in an eventual failure message.
+        const stderrChunks: string[] = []
+        if (child.stderr) {
+          child.stderr.setEncoding("utf8")
+          child.stderr.on("data", (chunk: string) => stderrChunks.push(chunk))
+        }
+
+        // Stream + translate frames; append a terminal based on exit signal.
+        return jsonlFrames(child.stdout).pipe(
+          flatMap((frame) => fromIterable(eventsForFrame(frame))),
+          concat(terminalEvents(child, stderrChunks, options.signal)),
+        )
+      }),
+    ),
+  )
+}
+
+function spawnErrorMessage(child: Child): string {
+  const placeholder = child as unknown as { spawnError?: Error }
+  return placeholder.spawnError?.message ?? "codex: process failed to start (is the Codex CLI installed?)"
+}
+
+function terminalEvents(child: Child, stderrChunks: string[], signal?: AbortSignal): Stream<LLMEvent, never> {
+  return scoped(
+    unwrap(
+      Effect.gen(function* () {
+        const code = yield* Effect.promise(() => child.exited.catch(() => 1))
+        const stderr = stderrChunks.join("").trim()
+        const event: LLMEvent = signal?.aborted
+          ? LLMEvent.finish({ reason: "unknown" })
+          : code === 0
+            ? LLMEvent.finish({ reason: "stop" })
+            : LLMEvent.providerError({
+                message: stderr ? `codex exited with code ${code}: ${stderr}` : `codex exited with code ${code}`,
+                retryable: false,
+              })
+        return make(event)
+      }),
+    ),
+  )
+}
