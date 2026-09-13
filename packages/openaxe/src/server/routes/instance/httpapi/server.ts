@@ -10,6 +10,8 @@ import { Auth } from "@/auth"
 import { BackgroundJob } from "@/background/job"
 import { Command } from "@/command"
 import { Config } from "@/config/config"
+import { node as runtimeExtensionNode } from "@/runtime/extension"
+import { node as runtimeStatusNode } from "@/runtime/status"
 import { Workspace } from "@/control-plane/workspace"
 import { Env } from "@/env"
 import { EventV2Bridge } from "@/event-v2-bridge"
@@ -92,6 +94,7 @@ import { projectHandlers } from "./handlers/project"
 import { projectCopyHandlers } from "./handlers/project-copy"
 import { providerHandlers } from "./handlers/provider"
 import { ptyConnectHandlers, ptyHandlers } from "./handlers/pty"
+import { runtimeHandlers } from "./handlers/runtime"
 import { questionHandlers } from "./handlers/question"
 import { sessionHandlers } from "./handlers/session"
 import { syncHandlers } from "./handlers/sync"
@@ -158,6 +161,7 @@ const instanceApiRoutes = HttpApiBuilder.layer(InstanceHttpApi).pipe(
     questionHandlers,
     permissionHandlers,
     providerHandlers,
+    runtimeHandlers,
     sessionHandlers,
     syncHandlers,
     tuiHandlers,
@@ -204,6 +208,8 @@ type RouteRequirements =
   | HttpRouter.Request<"GlobalRequires", never>
 
 const app = LayerNode.group([
+  runtimeExtensionNode,
+  runtimeStatusNode,
   Npm.node,
   FSUtil.node,
   Database.node,
