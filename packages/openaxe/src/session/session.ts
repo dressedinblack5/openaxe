@@ -802,18 +802,20 @@ export const layer: Layer.Layer<
       }
 
       const size = 50
+      // ponytail: bound full-history accumulation at the core default; pass limit for larger reads
+      const max = 5000
       const result = [] as SessionV1.WithParts[]
       let before: string | undefined
-      while (true) {
+      while (result.length < max) {
         const page = yield* MessageV2.page({ sessionID: input.sessionID, limit: size, before }).pipe(
           Effect.provideService(Database.Service, database),
         )
         if (page.items.length === 0) break
-        for (let i = page.items.length - 1; i >= 0; i--) {
+        for (let i = page.items.length - 1; i >= 0 && result.length < max; i--) {
           const item = page.items[i]
           if (item) result.push(item)
         }
-        if (!page.more || !page.cursor) break
+        if (result.length >= max || !page.more || !page.cursor) break
         before = page.cursor
       }
       return result.reverse()
@@ -856,8 +858,9 @@ export const layer: Layer.Layer<
     /** Finds the first message matching the predicate, searching newest-first. */
     const findMessage: Interface["findMessage"] = Effect.fn("Session.findMessage")(function* (sessionID, predicate) {
       const size = 50
+      const maxPages = 100
       let before: string | undefined
-      while (true) {
+      for (let pages = 0; pages < maxPages; pages++) {
         const page = yield* MessageV2.page({ sessionID, limit: size, before }).pipe(
           Effect.provideService(Database.Service, database),
         )

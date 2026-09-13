@@ -5,7 +5,7 @@ import { SessionID } from "@/session/schema"
 import { Provider } from "@/provider/provider"
 import { ProviderV2 } from "@opencode-ai/core/provider"
 import { ModelV2 } from "@opencode-ai/core/model"
-import fs from "fs"
+import { FSUtil } from "@opencode-ai/core/fs-util"
 import path from "path"
 import { Global } from "@opencode-ai/core/global"
 import { GateService, GateServiceStub, decideLearnable, DEFAULT_GATE_MODEL_PATH } from "./gate"
@@ -60,6 +60,7 @@ export class Service extends Context.Service<Service, Interface>()("@opencode/Le
 export const layer = Layer.effect(
   Service,
   Effect.gen(function* () {
+    const fs = yield* FSUtil.Service
     const review = Effect.fn("LearningReview.review")(function* (input: ReviewInput) {
       const config = yield* Effect.serviceOption(Config.Service)
       const cfg = Option.isSome(config) ? yield* config.value.get() : { experimental: undefined }
@@ -206,37 +207,32 @@ If nothing worth learning, return empty arrays.`
           skillNames: updates.map((u: any) => u.name),
         })
 
-        yield* Effect.try({
-          try: () => {
+        yield* Effect.scoped(
+          Effect.gen(function* () {
             const dir = path.join(Global.Path.data, "learning")
-            fs.mkdirSync(dir, { recursive: true })
-            fs.appendFileSync(
-              path.join(dir, "reviews.jsonl"),
-              JSON.stringify({
-                time: Date.now(),
-                sessionID: input.sessionID,
-                trigger: input.trigger,
-                agent: input.agent,
-                skills: updates,
-                observations,
-              }) + "\n",
+            yield* fs.ensureDir(dir)
+            const handle = yield* fs.open(path.join(dir, "reviews.jsonl"), { flag: "a" })
+            yield* handle.writeAll(
+              new TextEncoder().encode(
+                JSON.stringify({
+                  time: Date.now(),
+                  sessionID: input.sessionID,
+                  trigger: input.trigger,
+                  agent: input.agent,
+                  skills: updates,
+                  observations,
+                }) + "\n",
+              ),
             )
-          },
-          catch: (err: unknown) => err,
-        }).pipe(Effect.catch((err) => Effect.logWarning("learning: failed to write review", { error: String(err) })))
+          }),
+        ).pipe(Effect.catch((err) => Effect.logWarning("learning: failed to write review", { error: String(err) })))
       }
     })
 
     const read = Effect.fn("LearningReview.read")(function* () {
       const dir = path.join(Global.Path.data, "learning")
       const file = path.join(dir, "reviews.jsonl")
-      if (!fs.existsSync(file)) return []
-      let content: string
-      try {
-        content = fs.readFileSync(file, "utf-8")
-      } catch {
-        return []
-      }
+      const content = yield* fs.readFileString(file).pipe(Effect.catch(() => Effect.succeed(undefined)))
       if (!content) return []
       const entries: ReviewEntry[] = []
       for (const line of content.split("\n").filter(Boolean)) {
@@ -257,6 +253,6 @@ import { LayerNode } from "@opencode-ai/core/effect/layer-node"
 
 export const defaultLayer = Layer.provideMerge(layer, GateServiceStub)
 
-export const node = LayerNode.make(defaultLayer, [])
+export const node = LayerNode.make(defaultLayer, [FSUtil.node])
 
 export * as Learning from "./learning"

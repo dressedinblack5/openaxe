@@ -9,6 +9,7 @@ import { ModelV2 } from "@opencode-ai/core/model"
 import fs from "fs"
 import path from "path"
 import { Global } from "@opencode-ai/core/global"
+import { FSUtil } from "@opencode-ai/core/fs-util"
 
 // learning.ts calls generateText from "ai" directly (provider.getLanguage only
 // resolves the model handle), so fenced responses are simulated here.
@@ -42,7 +43,7 @@ void mock.module("ai", () => ({
 // Import Learning AFTER the mock so the learning module picks up the stubbed generateText.
 const { Learning, extractJsonPayload } = await import("../../src/session/learning/learning")
 
-const it = testEffect(Learning.defaultLayer)
+const it = testEffect(Layer.provideMerge(Learning.defaultLayer, FSUtil.defaultLayer))
 
 describe("LearningReview", () => {
   it.effect("review returns void when disabled (default)", () =>
@@ -68,7 +69,9 @@ describe("LearningReview", () => {
           experimental: { learning: { review: true } },
         } as any),
     })
-    const itEnabled = testEffect(Layer.provideMerge(Learning.defaultLayer, mockConfig))
+    const itEnabled = testEffect(
+      Layer.provideMerge(Learning.defaultLayer, Layer.mergeAll(mockConfig, FSUtil.defaultLayer)),
+    )
 
     itEnabled.effect("gracefully handles missing provider", () =>
       Effect.gen(function* () {
@@ -118,7 +121,7 @@ describe("LearningReview", () => {
     })
 
     const itPipeline = testEffect(
-      Layer.provideMerge(Learning.defaultLayer, Layer.mergeAll(mockConfig, mockProvider)),
+      Layer.provideMerge(Learning.defaultLayer, Layer.mergeAll(mockConfig, mockProvider, FSUtil.defaultLayer)),
     )
 
     itPipeline.effect("parses markdown-fenced JSON responses", () =>
@@ -131,7 +134,7 @@ describe("LearningReview", () => {
     )
 
     const itFenced = testEffect(
-      Layer.provideMerge(Learning.defaultLayer, Layer.mergeAll(mockConfig, mockProvider)),
+      Layer.provideMerge(Learning.defaultLayer, Layer.mergeAll(mockConfig, mockProvider, FSUtil.defaultLayer)),
     )
 
     itFenced.effect("persists reviews from fenced LLM responses", () =>
@@ -200,7 +203,9 @@ describe("LearningReview", () => {
           experimental: { learning: { review: true } },
         } as any),
     })
-    const itRead = testEffect(Layer.provideMerge(Learning.defaultLayer, mockConfig))
+    const itRead = testEffect(
+      Layer.provideMerge(Learning.defaultLayer, Layer.mergeAll(mockConfig, FSUtil.defaultLayer)),
+    )
 
     itRead.effect("returns persisted entries", () =>
       Effect.gen(function* () {

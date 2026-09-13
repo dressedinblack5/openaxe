@@ -471,12 +471,14 @@ export const page = Effect.fn("MessageV2.page")(function* (input: {
   }
 })
 
-export function stream(sessionID: SessionID) {
+export function stream(sessionID: SessionID, options?: { readonly max?: number }) {
   const size = 50
+  // ponytail: bound full-history accumulation; page() remains the paginated fallback for larger reads
+  const max = options?.max ?? 5000
   return Effect.gen(function* () {
     const result = [] as WithParts[]
     let before: string | undefined
-    while (true) {
+    while (result.length < max) {
       const pageEffect = page({ sessionID, limit: size, before })
       const next = yield* pageEffect.pipe(
         // eslint-disable-next-line @typescript-eslint/unbound-method
@@ -485,11 +487,11 @@ export function stream(sessionID: SessionID) {
         ),
       )
       if (next.items.length === 0) break
-      for (let i = next.items.length - 1; i >= 0; i--) {
+      for (let i = next.items.length - 1; i >= 0 && result.length < max; i--) {
         const item = next.items[i]
         if (item) result.push(item)
       }
-      if (!next.more || !next.cursor) break
+      if (result.length >= max || !next.more || !next.cursor) break
       before = next.cursor
     }
     return result

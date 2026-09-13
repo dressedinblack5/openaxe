@@ -44,6 +44,7 @@ import { Image } from "@/image/image"
 import { decodeDataUrl } from "@/util/data-url"
 import { Process } from "@/util/process"
 import { Cause, Effect, Exit, Latch, Layer, Option, Scope, Context, Schema, Types } from "effect"
+import type { PlatformError } from "effect/PlatformError"
 import { InstanceState } from "@/effect/instance-state"
 import { TaskTool, type TaskPromptOps } from "@/tool/task"
 import { SessionRunState } from "./run-state"
@@ -104,10 +105,12 @@ function isOrphanedInterruptedTool(part: SessionV1.ToolPart) {
 
 export interface Interface {
   readonly cancel: (sessionID: SessionID) => Effect.Effect<void>
-  readonly prompt: (input: PromptInput) => Effect.Effect<SessionV1.WithParts, Image.Error>
+  readonly prompt: (input: PromptInput) => Effect.Effect<SessionV1.WithParts, Image.Error | PlatformError>
   readonly loop: (input: LoopInput) => Effect.Effect<SessionV1.WithParts>
   readonly shell: (input: ShellInput) => Effect.Effect<SessionV1.WithParts, Session.BusyError>
-  readonly command: (input: CommandInput) => Effect.Effect<SessionV1.WithParts, Image.Error | PermissionV1.Error>
+  readonly command: (
+    input: CommandInput,
+  ) => Effect.Effect<SessionV1.WithParts, Image.Error | PermissionV1.Error | PlatformError>
   readonly resolvePromptParts: (template: string) => Effect.Effect<PromptInput["parts"]>
 }
 
@@ -148,7 +151,10 @@ export const layer = Layer.effect(
       return {
         cancel: (sessionID: SessionID) => cancel(sessionID),
         resolvePromptParts: (template: string) => resolvePromptParts(template),
-        prompt: (input: PromptInput) => prompt(input).pipe(Effect.catch(Effect.die)),
+        prompt: (input: PromptInput) =>
+          prompt(input).pipe(
+            Effect.tapError((error) => Effect.logError("task prompt failed", { error: String(error) })),
+          ),
       } satisfies TaskPromptOps
     })
 
@@ -636,7 +642,9 @@ export const layer = Layer.effect(
           }).toObject(),
         })
       }
-      return yield* Effect.die(err)
+      return yield* Effect.die(err).pipe(
+        Effect.tapCause((cause) => Effect.logError("model resolution failed", { cause: Cause.pretty(cause) })),
+      )
     })
 
     const currentModel = Effect.fnUntraced(function* (sessionID: SessionID) {
@@ -737,7 +745,9 @@ export const layer = Layer.effect(
         id: part.id ? PartID.make(part.id) : PartID.ascending(),
       })
 
-      const resolvePart: (part: PromptInput["parts"][number]) => Effect.Effect<Draft<SessionV1.Part>[]> = Effect.fn(
+      const resolvePart: (
+        part: PromptInput["parts"][number],
+      ) => Effect.Effect<Draft<SessionV1.Part>[], PlatformError> = Effect.fn(
         "SessionPrompt.resolveUserPart",
       )(function* (part) {
         if (part.type === "file") {
@@ -1002,7 +1012,13 @@ export const layer = Layer.effect(
                   type: "file",
                   url:
                     `data:${mime};base64,` +
-                    Buffer.from(yield* fsys.readFile(filepath).pipe(Effect.catch(Effect.die))).toString("base64"),
+                    Buffer.from(
+                      yield* fsys.readFile(filepath).pipe(
+                        Effect.tapError((error) =>
+                          Effect.logError("prompt file read failed", { filepath, error: String(error) }),
+                        ),
+                      ),
+                    ).toString("base64"),
                   mime,
                   filename: part.filename!,
                   source: part.source,
@@ -1156,7 +1172,7 @@ export const layer = Layer.effect(
       return { info, parts }
     }, Effect.scoped)
 
-    const prompt: (input: PromptInput) => Effect.Effect<SessionV1.WithParts, Image.Error> = Effect.fn(
+    const prompt: (input: PromptInput) => Effect.Effect<SessionV1.WithParts, Image.Error | PlatformError> = Effect.fn(
       "SessionPrompt.prompt",
     )(function* (input: PromptInput) {
       const session = yield* sessions.get(input.sessionID).pipe(Effect.orDie)
@@ -1249,12 +1265,13 @@ export const layer = Layer.effect(
 
           step++
           if (step === 1)
+            // forkChild: cancel interrupts this; post-loop forks stay on layer scope (session idle, nothing to cancel).
             yield* title({
               session,
               modelID: lastUser.model.modelID,
               providerID: lastUser.model.providerID,
               history: msgs,
-            }).pipe(Effect.ignore, Effect.forkIn(scope))
+            }).pipe(Effect.ignore, Effect.forkChild)
 
           const model = yield* getModel(lastUser.model.providerID, lastUser.model.modelID, sessionID)
           const task = tasks.pop()
@@ -1372,7 +1389,7 @@ export const layer = Layer.effect(
             }
 
             if (step === 1)
-              yield* summary.summarize({ sessionID, messageID: lastUser.id }).pipe(Effect.ignore, Effect.forkIn(scope))
+              yield* summary.summarize({ sessionID, messageID: lastUser.id }).pipe(Effect.ignore, Effect.forkChild)
 
             yield* plugin.trigger("experimental.chat.messages.transform", {}, { messages: msgs })
 
@@ -1479,6 +1496,7 @@ export const layer = Layer.effect(
           continue
         }
 
+        // Post-loop cleanup runs after the session is idle, so layer scope is intentional here.
         yield* compaction.prune({ sessionID }).pipe(Effect.ignore, Effect.forkIn(scope))
         yield* MessageV2.filterCompactedEffect(sessionID).pipe(
           Effect.provideService(Database.Service, database),

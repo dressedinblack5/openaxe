@@ -9,6 +9,7 @@ import { ModelV2 } from "@opencode-ai/core/model"
 import fs from "fs"
 import path from "path"
 import { Global } from "@opencode-ai/core/global"
+import { FSUtil } from "@opencode-ai/core/fs-util"
 
 let llmCalls = 0
 void mock.module("ai", () => ({
@@ -108,7 +109,10 @@ describe("LearningGate", () => {
         }),
     })
     const itJunk = testEffect(
-      Layer.mergeAll(Learning.layer, mockProvider, junkGate, mockConfigGate({ enabled: true, threshold: 0.5 })),
+      Layer.provideMerge(
+        Layer.mergeAll(Learning.layer, mockProvider, junkGate, mockConfigGate({ enabled: true, threshold: 0.5 })),
+        FSUtil.defaultLayer,
+      ),
     )
 
     itJunk.effect("skips the LLM review on a confident not-learnable verdict", () =>
@@ -142,7 +146,10 @@ describe("LearningGate", () => {
         }),
     })
     const itUnsure = testEffect(
-      Layer.mergeAll(Learning.layer, mockProvider, unsureGate, mockConfigGate({ enabled: true, threshold: 0.5 })),
+      Layer.provideMerge(
+        Layer.mergeAll(Learning.layer, mockProvider, unsureGate, mockConfigGate({ enabled: true, threshold: 0.5 })),
+        FSUtil.defaultLayer,
+      ),
     )
 
     itUnsure.effect("falls through to the LLM review when confidence is below threshold", () =>
@@ -176,7 +183,10 @@ describe("LearningGate", () => {
         }),
     })
     const itHigh = testEffect(
-      Layer.mergeAll(Learning.layer, mockProvider, highGate, mockConfigGate({ enabled: true, threshold: 0.5 })),
+      Layer.provideMerge(
+        Layer.mergeAll(Learning.layer, mockProvider, highGate, mockConfigGate({ enabled: true, threshold: 0.5 })),
+        FSUtil.defaultLayer,
+      ),
     )
 
     itHigh.effect("falls through to the LLM review when confidence meets threshold", () =>

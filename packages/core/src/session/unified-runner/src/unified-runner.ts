@@ -194,7 +194,7 @@ export const layer = Layer.effect(
       })
       if (yield* compaction.compactIfNeeded({ sessionID: session.id, entries, model, request })) {
         yield* Effect.yieldNow
-        entries = yield* SessionHistory.entriesForRunner(db, session.id, system.baselineSeq)
+        entries = yield* SessionHistory.loadLatestForRunner(db, session.id, system.baselineSeq, 100)
         request = LLM.request({
           model,
           providerOptions: { openai: { promptCacheKey } },
@@ -407,6 +407,7 @@ export const layer = Layer.effect(
         .select()
         .from(SessionTable)
         .where(eq(SessionTable.parent_id, parentSessionID))
+        .limit(100)
         .all()
         .pipe(Effect.orDie)
       const subagents = rows.filter((row) => row.metadata?.subagent === true)
