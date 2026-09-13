@@ -57,14 +57,4 @@ function parseThreshold(threshold: string, usableTokens: number): number {
   return isNaN(absolute) ? usableTokens : absolute
 }
 
-/** @deprecated use isOverBudget instead */
-export function isOverflow(input: {
-  cfg: ConfigV1.Info
-  tokens: SessionV1.Assistant["tokens"]
-  model: Provider.Model
-  outputTokenMax?: number
-}) {
-  return isOverBudget(input)
-}
-
 export * as SessionOverflow from "./overflow"
