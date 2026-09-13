@@ -855,6 +855,12 @@ export const layer = Layer.effect(
             return
 
           case "finish":
+            // Runtime adapters (Codex/Claude CLI) emit text + a terminal finish
+            // without step-start/step-finish framing. Persist the finish reason so
+            // SessionPrompt.runLoop's exit check sees a finished assistant message
+            // instead of looping and re-invoking the runtime for the same prompt.
+            ctx.assistantMessage.finish = value.reason
+            yield* session.updateMessage(ctx.assistantMessage)
             return
         }
       })

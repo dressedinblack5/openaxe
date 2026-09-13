@@ -254,18 +254,23 @@ export async function run(cmd: string[], opts: RunOptions = {}): Promise<Result>
 // Duplicated in `packages/sdk/js/src/process.ts` because the SDK cannot import
 // `opencode` without creating a cycle. Keep both copies in sync.
 export async function stop(proc: Child) {
-  if (proc.exitCode !== null || proc.signalCode !== null) return
-
-  if (process.platform !== "win32" || !proc.pid) {
-    proc.kill()
+  // On Windows, always attempt tree-kill first while pid is still known.
+  // The previous early-return on exitCode !== null left cmd.exe-wrapper
+  // children (codex/claude sandbox) orphaned after the top process was
+  // SIGTERM'd by the AbortSignal handler.
+  if (process.platform === "win32" && proc.pid) {
+    const out = await run(["taskkill", "/pid", String(proc.pid), "/T", "/F"], {
+      nothrow: true,
+    })
+    if (out.code === 0) return
+    // taskkill may fail if the pid is already gone — still try direct kill
+    // as fallback for the remaining edge case.
+    if (proc.exitCode === null && proc.signalCode === null) proc.kill()
     return
   }
 
-  const out = await run(["taskkill", "/pid", String(proc.pid), "/T", "/F"], {
-    nothrow: true,
-  })
-
-  if (out.code === 0) return
+  if (proc.exitCode !== null || proc.signalCode !== null) return
+  if (!proc.pid) return
   proc.kill()
 }
 
