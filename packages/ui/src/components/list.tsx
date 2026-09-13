@@ -1,5 +1,5 @@
 import { type FilteredListProps, useFilteredList } from "@opencode-ai/ui/hooks"
-import { createEffect, For, type JSX, on, Show } from "solid-js"
+import { createEffect, createMemo, For, type JSX, on, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import { makeEventListener } from "@solid-primitives/event-listener"
 import { useI18n } from "../context/i18n"
@@ -56,6 +56,9 @@ export interface ListRef {
   setFilter: (value: string) => void
 }
 
+const LIST_WINDOW = 150
+const LIST_OVERSCAN = 50
+
 export function List<T>(props: ListProps<T> & { ref?: (ref: ListRef) => void }) {
   const i18n = useI18n()
   let inputRef: HTMLInputElement | HTMLTextAreaElement | undefined
@@ -63,6 +66,7 @@ export function List<T>(props: ListProps<T> & { ref?: (ref: ListRef) => void }) 
     mouseActive: false,
     scrollRef: undefined as HTMLDivElement | undefined,
     internalFilter: "",
+    anchorKey: undefined as string | undefined,
   })
   const scrollRef = () => store.scrollRef
   const setScrollRef = (el: HTMLDivElement | undefined) => setStore("scrollRef", el)
@@ -89,6 +93,42 @@ export function List<T>(props: ListProps<T> & { ref?: (ref: ListRef) => void }) 
   }
 
   const { filter, grouped, flat, active, setActive, onKeyDown, onInput, refetch } = useFilteredList<T>(props)
+
+  const listWindow = createMemo(() => {
+    const all = flat()
+    if (all.length <= LIST_WINDOW) return { start: 0, end: all.length }
+    const anchor = store.anchorKey ?? active()
+    let center = all.findIndex((item) => props.key(item) === anchor)
+    const current = props.current
+    if (center === -1 && current) {
+      center = all.findIndex((item) => props.key(item) === props.key(current))
+    }
+    if (center === -1) center = 0
+    let start = Math.max(0, center - LIST_OVERSCAN)
+    let end = start + LIST_WINDOW
+    if (end > all.length) {
+      end = all.length
+      start = end - LIST_WINDOW
+    }
+    return { start, end }
+  })
+
+  const windowedGroups = createMemo(() => {
+    const window = listWindow()
+    const groups = grouped.latest
+    const total = groups.reduce((count, group) => count + group.items.length, 0)
+    if (window.end - window.start >= total) return groups
+    let offset = 0
+    const visible: { category: string; items: T[] }[] = []
+    for (const group of groups) {
+      const items = group.items.filter((_, index) => offset + index >= window.start && offset + index < window.end)
+      offset += group.items.length
+      if (items.length > 0) visible.push({ category: group.category, items })
+    }
+    return visible
+  })
+
+  const windowIncludesEnd = () => listWindow().end >= flat().length
 
   const searchProps = () => (typeof props.search === "object" ? props.search : {})
   const searchAction = () => searchProps().action
@@ -125,6 +165,7 @@ export function List<T>(props: ListProps<T> & { ref?: (ref: ListRef) => void }) 
     on(
       filter,
       () => {
+        setStore("anchorKey", undefined)
         scrollRef()?.scrollTo(0, 0)
       },
       { defer: true },
@@ -136,6 +177,7 @@ export function List<T>(props: ListProps<T> & { ref?: (ref: ListRef) => void }) 
     if (!scroll) return
     if (!props.current) return
     const key = props.key(props.current)
+    setStore("anchorKey", key)
     requestAnimationFrame(() => {
       const element = findByKey(scroll, key)
       if (!element) return
@@ -187,13 +229,16 @@ export function List<T>(props: ListProps<T> & { ref?: (ref: ListRef) => void }) 
     } else if (props.search) {
       if (e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && (e.key === "n" || e.key === "p")) {
         onKeyDown(e)
+        setStore("anchorKey", active() ?? undefined)
         return
       }
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         onKeyDown(e)
+        setStore("anchorKey", active() ?? undefined)
       }
     } else {
       onKeyDown(e)
+      setStore("anchorKey", active() ?? undefined)
     }
   }
 
@@ -325,9 +370,9 @@ export function List<T>(props: ListProps<T> & { ref?: (ref: ListRef) => void }) 
             </div>
           }
         >
-          <For each={grouped.latest}>
+          <For each={windowedGroups()}>
             {(group, groupIndex) => {
-              const isLastGroup = () => groupIndex() === grouped.latest.length - 1
+              const isLastGroup = () => groupIndex() === windowedGroups().length - 1
               return (
                 <div data-slot="list-group">
                   <Show when={group.category}>
@@ -377,7 +422,7 @@ export function List<T>(props: ListProps<T> & { ref?: (ref: ListRef) => void }) 
                         return node
                       }}
                     </For>
-                    <Show when={showAdd() && isLastGroup()}>{renderAdd()}</Show>
+                    <Show when={showAdd() && isLastGroup() && windowIncludesEnd()}>{renderAdd()}</Show>
                   </div>
                 </div>
               )

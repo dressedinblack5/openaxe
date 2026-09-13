@@ -32,6 +32,9 @@ function deepEqual(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
+const OPTION_WINDOW = 150
+const OPTION_OVERSCAN = 50
+
 export interface DialogSelectProps<T> {
   title: string
   titleView?: JSX.Element
@@ -198,6 +201,46 @@ export function DialogSelect<T>(props: DialogSelectProps<T>) {
     return grouped().flatMap(([_, options]) => options)
   })
 
+  const selectedFlatIndex = createMemo(() =>
+    Math.min(Math.max(store.selected, 0), Math.max(flat().length - 1, 0)),
+  )
+
+  const optionWindow = createMemo(() => {
+    const total = flat().length
+    if (total <= OPTION_WINDOW) return { start: 0, end: total }
+    const center = selectedFlatIndex()
+    let start = Math.max(0, center - OPTION_OVERSCAN)
+    let end = start + OPTION_WINDOW
+    if (end > total) {
+      end = total
+      start = end - OPTION_WINDOW
+    }
+    return { start, end }
+  })
+
+  const flatIndex = createMemo(() => {
+    const map = new Map<DialogSelectOption<T>, number>()
+    flat().forEach((option, index) => map.set(option, index))
+    return map
+  })
+
+  const windowedGrouped = createMemo<[string, DialogSelectOption<T>[]][]>(() => {
+    const window = optionWindow()
+    if (window.end - window.start >= flat().length) return grouped()
+    return grouped()
+      .map(
+        ([category, options]) =>
+          [
+            category,
+            options.filter((option) => {
+              const index = flatIndex().get(option)
+              return index !== undefined && index >= window.start && index < window.end
+            }),
+          ] as [string, DialogSelectOption<T>[]],
+      )
+      .filter(([, options]) => options.length > 0)
+  })
+
   const rows = createMemo(() => {
     const headers = grouped().reduce((acc, [category], i) => {
       if (!category) return acc
@@ -240,35 +283,52 @@ export function DialogSelect<T>(props: DialogSelectProps<T>) {
     setStore("selected", next)
     const option = selected()
     if (option) props.onMove?.(option)
-    if (!scroll) return
-    let remaining = store.selected
-    let index = 0
-    // Locate the row by position because a unique renderable ID cannot currently be ensured.
-    for (const [category, options] of grouped()) {
-      if (category) index++
-      if (remaining < options.length) {
-        index += remaining
-        break
+    scrollToSelected(center)
+  }
+
+  function scrollToSelected(center: boolean) {
+    const attempt = () => {
+      if (!scroll) return true
+      const window = optionWindow()
+      let remaining = store.selected - window.start
+      if (remaining < 0) return false
+      let index = 0
+      let found = false
+      // Locate the row by position because a unique renderable ID cannot currently be ensured.
+      for (const [category, options] of windowedGrouped()) {
+        if (category) index++
+        if (remaining < options.length) {
+          index += remaining
+          found = true
+          break
+        }
+        index += options.length
+        remaining -= options.length
       }
-      index += options.length
-      remaining -= options.length
-    }
-    const target = scroll.getChildren()[index]
-    if (!target) return
-    const y = target.y - scroll.y
-    if (center) {
-      const centerOffset = Math.floor(scroll.height / 2)
-      scroll.scrollBy(y - centerOffset)
-    } else {
-      if (y >= scroll.height) {
-        scroll.scrollBy(y - scroll.height + 1)
-      }
-      if (y < 0) {
-        scroll.scrollBy(y)
-        if (deepEqual(flat()[0].value, selected()?.value)) {
-          scroll.scrollTo(0)
+      if (!found) return false
+      const target = scroll.getChildren()[index]
+      if (!target) return false
+      const y = target.y - scroll.y
+      if (center) {
+        const centerOffset = Math.floor(scroll.height / 2)
+        scroll.scrollBy(y - centerOffset)
+      } else {
+        if (y >= scroll.height) {
+          scroll.scrollBy(y - scroll.height + 1)
+        }
+        if (y < 0) {
+          scroll.scrollBy(y)
+          if (deepEqual(flat()[0].value, selected()?.value)) {
+            scroll.scrollTo(0)
+          }
         }
       }
+      return true
+    }
+    if (!attempt()) {
+      requestAnimationFrame(() => {
+        attempt()
+      })
     }
   }
 
@@ -545,7 +605,7 @@ export function DialogSelect<T>(props: DialogSelectProps<T>) {
             ref={(r: ScrollBoxRenderable) => (scroll = r)}
             maxHeight={height()}
           >
-            <For each={grouped()}>
+            <For each={windowedGrouped()}>
               {([category, options], index) => (
                 <>
                   <Show when={category}>
