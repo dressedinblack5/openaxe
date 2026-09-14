@@ -149,6 +149,11 @@ type State = {
   consoleState: ConsoleState
 }
 
+export class RemoteConfigError extends Schema.TaggedErrorClass<RemoteConfigError>()("Config.RemoteConfigError", {
+  url: Schema.String,
+  detail: Schema.String,
+}) {}
+
 export interface Interface {
   readonly get: () => Effect.Effect<Info>
   readonly getGlobal: () => Effect.Effect<Info>
@@ -221,18 +226,24 @@ export const layer = Layer.effect(
           HttpClientRequest.get(url).pipe(HttpClientRequest.acceptJson, HttpClientRequest.setHeaders(headers ?? {})),
         )
         .pipe(
-          Effect.catch((error) => Effect.die(new Error(`failed to fetch remote config from ${url}: ${String(error)}`))),
+          Effect.catch((error) =>
+            Effect.fail(new RemoteConfigError({ url, detail: `fetch failed: ${String(error)}` })),
+          ),
         )
       const body = yield* response.text.pipe(
-        Effect.catch((error) => Effect.die(new Error(`failed to read remote config from ${url}: ${String(error)}`))),
+        Effect.catch((error) =>
+          Effect.fail(new RemoteConfigError({ url, detail: `read failed: ${String(error)}` })),
+        ),
       )
       // An auth proxy can answer with an HTML login page at HTTP 200 (passes filterStatusOk); treat it as a re-auth error, not a decode failure.
       const contentType = (response.headers["content-type"] ?? "").toLowerCase()
       if (contentType.includes("html") || /^\s*<!doctype|^\s*<html/i.test(body)) {
-        return yield* Effect.die(new RemoteAuthError({ url: loginOrigin, remote: url }))
+        return yield* Effect.fail(new RemoteAuthError({ url: loginOrigin, remote: url }))
       }
       return yield* Schema.decodeEffect(Schema.fromJsonString(schema))(body).pipe(
-        Effect.catch((error) => Effect.die(new Error(`failed to decode remote config from ${url}: ${String(error)}`))),
+        Effect.catch((error) =>
+          Effect.fail(new RemoteConfigError({ url, detail: `decode failed: ${String(error)}` })),
+        ),
       )
     })
 
@@ -451,8 +462,8 @@ export const layer = Layer.effect(
                   const data = yield* fetchRemoteJson(remote.url, remote.headers, Schema.Json, url)
                   if (isRecord(data) && isRecord(data.config)) return data.config
                   if (isRecord(data)) return data
-                  return yield* Effect.die(
-                    new Error(`failed to decode remote config from ${remote.url}: expected object`),
+                  return yield* Effect.fail(
+                    new RemoteConfigError({ url: remote.url, detail: "expected object" }),
                   )
                 })
               : {}
@@ -734,7 +745,10 @@ export const layer = Layer.effect(
 
     const state = yield* InstanceState.make<State>(
       Effect.fn("Config.state")(function* (ctx) {
-        return yield* loadInstanceState(ctx).pipe(Effect.orDie)
+        return yield* loadInstanceState(ctx).pipe(
+          Effect.tapError((error) => Effect.logError("failed to load instance config", { error: String(error) })),
+          Effect.orDie,
+        )
       }),
     )
 

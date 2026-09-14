@@ -254,8 +254,8 @@ export const layer: Layer.Layer<Service, never, AccountRepo.Service | HttpClient
     })
 
     const refreshTokenCache = yield* Cache.make<AccountID, AccessToken, AccountError>({
-      capacity: Number.POSITIVE_INFINITY,
-      timeToLive: Duration.zero,
+      capacity: 128,
+      timeToLive: eagerRefreshThreshold,
       lookup: Effect.fnUntraced(function* (accountID) {
         const maybeAccount = yield* repo.getRow(accountID)
         if (Option.isNone(maybeAccount)) {
@@ -268,7 +268,10 @@ export const layer: Layer.Layer<Service, never, AccountRepo.Service | HttpClient
           return account.access_token
         }
 
-        return yield* refreshToken(account)
+        return yield* refreshToken(account).pipe(
+          Effect.timeout("30 seconds"),
+          Effect.mapError((cause) => accountErrorFromCause(cause, "Token refresh timed out")),
+        )
       }),
     })
 

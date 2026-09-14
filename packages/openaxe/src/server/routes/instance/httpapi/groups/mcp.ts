@@ -2,7 +2,7 @@ import { MCP } from "@/mcp"
 import { ConfigMCPV1 } from "@opencode-ai/core/v1/config/mcp"
 import { Schema } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiError, HttpApiGroup, OpenApi } from "effect/unstable/httpapi"
-import { errors, McpServerNotFoundError } from "../errors"
+import { errors, McpServerNotFoundError, UpstreamError } from "../errors"
 import { Authorization } from "../middleware/authorization"
 import { InstanceContextMiddleware } from "../middleware/instance-context"
 import { WorkspaceRoutingMiddleware, WorkspaceRoutingQuery } from "../middleware/workspace-routing"
@@ -68,7 +68,7 @@ export const McpApi = HttpApi.make("mcp")
           params: { name: Schema.String },
           query: WorkspaceRoutingQuery,
           success: described(AuthStartResponse, "OAuth flow started"),
-          error: errors(UnsupportedOAuthError, McpServerNotFoundError),
+          error: errors(UnsupportedOAuthError, McpServerNotFoundError, UpstreamError),
         }).annotateMerge(
           OpenApi.annotations({
             identifier: "mcp.auth.start",

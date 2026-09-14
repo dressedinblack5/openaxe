@@ -108,7 +108,9 @@ function win() {
 async function unix() {
   const text = await readFile("/etc/shells", "utf8").catch(() => "")
   if (text) return Array.from(new Set(text.split("\n").filter((line) => line.trim() && !line.startsWith("#"))))
-  return ["/bin/bash", "/bin/zsh", "/bin/sh"]
+  // /etc/shells is absent on minimal macOS images and Windows POSIX layers; warn so the portable fallback is visible instead of silently picking a wrong shell.
+  console.warn("[shell] /etc/shells unavailable, using portable fallback")
+  return Array.from(new Set([fallback(), "/bin/bash", "/bin/zsh", "/bin/sh"]))
 }
 
 function select(file: string | undefined, opts?: { acceptable?: boolean }) {
@@ -131,6 +133,7 @@ export function gitbash() {
 }
 
 function fallback() {
+  if (process.platform === "win32") return process.env.COMSPEC || win()[0]
   if (process.platform === "darwin") return "/bin/zsh"
   const bash = which("bash")
   if (bash) return bash

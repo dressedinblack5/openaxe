@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import path from "path"
 import fs from "fs/promises"
 import { Effect } from "effect"
+import { FSUtil } from "@opencode-ai/core/fs-util"
 import { LayerNode } from "@opencode-ai/core/effect/layer-node"
 import { ToolRegistry } from "@/tool/registry"
 import { disposeAllInstances, TestInstance, tmpdir } from "../fixture/fixture"
@@ -105,16 +106,19 @@ describe("tool.registry discovery cache integration", () => {
 
 describe("DiscoveryCache module", () => {
   describe("statPath / sameSignature", () => {
-    test("returns undefined for a missing path", () => {
-      expect(DiscoveryCache.statPath("/definitely/not/here")).toBeUndefined()
+    const runStat = (p: string) =>
+      Effect.runPromise(DiscoveryCache.statPath(p).pipe(Effect.provide(FSUtil.defaultLayer)))
+
+    test("returns undefined for a missing path", async () => {
+      expect(await runStat("/definitely/not/here")).toBeUndefined()
     })
 
     test("returns a stable mtimeNs+size signature for an existing file", async () => {
       await using tmp = await tmpdir()
       const file = path.join(tmp.path, "sig.txt")
       await fs.writeFile(file, "hello")
-      const a = DiscoveryCache.statPath(file)
-      const b = DiscoveryCache.statPath(file)
+      const a = await runStat(file)
+      const b = await runStat(file)
       expect(a).toBeDefined()
       expect(DiscoveryCache.sameSignature(a!, b!)).toBe(true)
     })
@@ -123,9 +127,9 @@ describe("DiscoveryCache module", () => {
       await using tmp = await tmpdir()
       const file = path.join(tmp.path, "sig.txt")
       await fs.writeFile(file, "hello")
-      const a = DiscoveryCache.statPath(file)
+      const a = await runStat(file)
       await fs.writeFile(file, "hello world")
-      const b = DiscoveryCache.statPath(file)
+      const b = await runStat(file)
       expect(DiscoveryCache.sameSignature(a!, b!)).toBe(false)
     })
   })

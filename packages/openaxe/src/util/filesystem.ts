@@ -1,5 +1,5 @@
 import { chmod, mkdir, readFile, stat as statFile, writeFile } from "fs/promises"
-import { createWriteStream, statSync } from "fs"
+import { createWriteStream } from "fs"
 import { realpathSync } from "fs"
 import { dirname, isAbsolute, join, resolve as pathResolve, win32 } from "path"
 import { Readable } from "stream"
@@ -27,11 +27,7 @@ export async function isDir(p: string): Promise<boolean> {
   }
 }
 
-export function stat(p: string): ReturnType<typeof statSync> | undefined {
-  return statSync(p, { throwIfNoEntry: false }) ?? undefined
-}
-
-export async function statAsync(p: string): Promise<ReturnType<typeof statSync> | undefined> {
+export async function statAsync(p: string): Promise<Awaited<ReturnType<typeof statFile>> | undefined> {
   return statFile(p).catch((e) => {
     if (isEnoent(e)) return undefined
     throw e

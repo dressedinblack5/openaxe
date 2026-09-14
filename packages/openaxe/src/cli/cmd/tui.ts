@@ -147,7 +147,7 @@ export function resolveThreadDirectory(
 
 async function initOpentuiNativeLib() {
   const { ensureNativeLib } = await import("@/cli/native-lib")
-  const nativeLibPath = ensureNativeLib()
+  const nativeLibPath = await ensureNativeLib()
   if (nativeLibPath) {
     const { setRenderLibPath } = await import("@opentui/core")
     setRenderLibPath(nativeLibPath)

@@ -1,5 +1,5 @@
 import { relative, resolve } from "path"
-import { Effect, Schema } from "effect"
+import { Effect, Schema, Scope } from "effect"
 import type { Context } from "./tool"
 import { define } from "./tool"
 import { EventV2Bridge } from "@/event-v2-bridge"
@@ -30,6 +30,7 @@ export const ApplyPatchTool = define(
     const afs = yield* FSUtil.Service
     const format = yield* Format.Service
     const events = yield* EventV2Bridge.Service
+    const scope = yield* Scope.Scope
 
     const run = Effect.fn("ApplyPatchTool.execute")(function* (
       params: Schema.Schema.Type<typeof Parameters>,
@@ -262,13 +263,11 @@ export const ApplyPatchTool = define(
         yield* events.publish(Watcher.Event.Updated, update)
       }
 
-      // Notify LSP of file changes and collect diagnostics
       for (const change of fileChanges) {
         if (change.type === "delete") continue
         const target = change.movePath ?? change.filePath
-        yield* lsp.touchFile(target, "document")
+        yield* lsp.touchFile(target, "document").pipe(Effect.ignoreCause, Effect.forkIn(scope))
       }
-      const diagnostics = yield* lsp.diagnostics()
 
       // Generate output summary
       const summaryLines = fileChanges.map((change) => {
@@ -281,23 +280,14 @@ export const ApplyPatchTool = define(
         const target = change.movePath ?? change.filePath
         return `M ${relative(instance.worktree, target).replaceAll("\\", "/")}`
       })
-      let output = `Success. Updated the following files:\n${summaryLines.join("\n")}`
-
-      for (const change of fileChanges) {
-        if (change.type === "delete") continue
-        const target = change.movePath ?? change.filePath
-        const block = LSP.Diagnostic.report(target, diagnostics[FSUtil.normalizePath(target)] ?? [])
-        if (!block) continue
-        const rel = relative(instance.worktree, target).replaceAll("\\", "/")
-        output += `\n\nLSP errors detected in ${rel}, please fix:\n${block}`
-      }
+      const output = `Success. Updated the following files:\n${summaryLines.join("\n")}`
 
       return {
         title: output,
         metadata: {
           diff: totalDiff,
           files,
-          diagnostics,
+          diagnostics: {},
         },
         output,
       }

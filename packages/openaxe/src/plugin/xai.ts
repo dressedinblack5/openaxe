@@ -170,6 +170,7 @@ async function refreshAccessToken(refreshToken: string, options: XaiAuthPluginOp
   const response = await fetch(options.tokenUrl ?? TOKEN_URL, {
     method: "POST",
     headers: authHeaders(),
+    signal: AbortSignal.timeout(30_000),
     body: new URLSearchParams({
       grant_type: "refresh_token",
       refresh_token: refreshToken,

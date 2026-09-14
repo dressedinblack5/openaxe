@@ -12,9 +12,11 @@
 // Afterwards, run `./packages/opencode/script/run-workspace-server`
 
 import { stat } from "node:fs/promises"
+import os from "node:os"
+import path from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 
-const DEV_DATA_FILE = "/tmp/opencode-workspace-dev-data.json"
+const DEV_DATA_FILE = path.join(os.tmpdir(), "opencode-workspace-dev-data.json")
 const RESTART_POLL_INTERVAL = 250
 
 async function readData() {
@@ -66,7 +68,7 @@ function startDevServer(data) {
     env: {
       ...process.env,
       ...env,
-      XDG_DATA_HOME: "/tmp/data",
+      XDG_DATA_HOME: path.join(os.tmpdir(), "data"),
     },
     stdin: "inherit",
     stdout: "inherit",
