@@ -39,7 +39,11 @@ const compactionQuery = (sessionID: SessionSchema.ID) => (db: DatabaseService) =
     .get()
 
 // Single query with subqueries to eliminate N+1 pattern
-const messageRowsOptimized = Effect.fnUntraced(function* (db: DatabaseService, sessionID: SessionSchema.ID) {
+const messageRowsOptimized = Effect.fnUntraced(function* (
+  db: DatabaseService,
+  sessionID: SessionSchema.ID,
+  limit: number,
+) {
   const [epochResult, compactionResult] = yield* Effect.all(
     [epochQuery(sessionID)(db), compactionQuery(sessionID)(db)],
     { concurrency: "unbounded" },
@@ -55,6 +59,7 @@ const messageRowsOptimized = Effect.fnUntraced(function* (db: DatabaseService, s
     .from(SessionMessageTable)
     .where(whereClause)
     .orderBy(asc(SessionMessageTable.seq))
+    .limit(limit)
     .all()
     .pipe(Effect.orDie)
   return rows
@@ -65,12 +70,14 @@ const messageRows = Effect.fnUntraced(function* (
   sessionID: SessionSchema.ID,
   compaction: { readonly seq: number } | undefined,
   baselineSeq?: number,
+  limit: number = 500,
 ) {
   const rows = yield* db
     .select()
     .from(SessionMessageTable)
     .where(sessionMessageFilter(sessionID, compaction?.seq, baselineSeq))
     .orderBy(asc(SessionMessageTable.seq))
+    .limit(limit)
     .all()
     .pipe(Effect.orDie)
   return rows
@@ -98,8 +105,12 @@ const decodeMessageRowsBatch = (rows: (typeof SessionMessageTable.$inferSelect)[
     ),
   )
 
-export const load = Effect.fn("SessionHistory.load")(function* (db: DatabaseService, sessionID: SessionSchema.ID) {
-  const rows = yield* messageRowsOptimized(db, sessionID).pipe(Effect.orDie)
+export const load = Effect.fn("SessionHistory.load")(function* (
+  db: DatabaseService,
+  sessionID: SessionSchema.ID,
+  limit: number = 500,
+) {
+  const rows = yield* messageRowsOptimized(db, sessionID, limit).pipe(Effect.orDie)
   const messages = yield* decodeMessageRowsBatch(rows)
   return messages
 })
@@ -108,16 +119,18 @@ export const loadForRunner = Effect.fn("SessionHistory.loadForRunner")(function*
   db: DatabaseService,
   sessionID: SessionSchema.ID,
   baselineSeq: number,
+  limit: number = 500,
 ) {
-  return (yield* entriesForRunner(db, sessionID, baselineSeq)).map((entry) => entry.message)
+  return (yield* entriesForRunner(db, sessionID, baselineSeq, limit)).map((entry) => entry.message)
 })
 
 export const entriesForRunner = Effect.fn("SessionHistory.entriesForRunner")(function* (
   db: DatabaseService,
   sessionID: SessionSchema.ID,
   baselineSeq: number,
+  limit: number = 500,
 ) {
-  const rows = yield* messageRows(db, sessionID, yield* latestCompaction(db, sessionID), baselineSeq)
+  const rows = yield* messageRows(db, sessionID, yield* latestCompaction(db, sessionID), baselineSeq, limit)
   return yield* Effect.forEach(
     rows,
     (row) => decodeMessageRow(row).pipe(Effect.map((message) => ({ seq: row.seq, message }))),

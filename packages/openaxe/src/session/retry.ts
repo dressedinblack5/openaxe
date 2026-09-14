@@ -272,9 +272,11 @@ export function policy(opts: {
 }) {
   return Schedule.fromStepWithMetadata(
     Effect.succeed((meta: Schedule.InputMetadata<unknown>) => {
+      if (isBreakerOpen(opts.provider)) return Cause.done(meta.attempt)
       const error = opts.parse(meta.input)
       const retry = retryable(error, opts.provider)
       if (!retry) return Cause.done(meta.attempt)
+      recordBreakerFailure(opts.provider)
       return Effect.gen(function* () {
         const wait = delay(meta.attempt, error)
         const now = yield* Clock.currentTimeMillis
@@ -288,6 +290,36 @@ export function policy(opts: {
       })
     }),
   )
+}
+
+const BREAKER_THRESHOLD = 5
+const BREAKER_COOLDOWN_MS = 60_000
+const BREAKER_MAX_PROVIDERS = 100
+
+const breakerState = new Map<string, number[]>()
+
+function pruneBreaker(provider: string, now: number): number[] {
+  const kept = (breakerState.get(provider) ?? []).filter((t) => now - t < BREAKER_COOLDOWN_MS)
+  if (kept.length === 0) breakerState.delete(provider)
+  else breakerState.set(provider, kept)
+  return kept
+}
+
+export function isBreakerOpen(provider: string, now = Date.now()): boolean {
+  return pruneBreaker(provider, now).length >= BREAKER_THRESHOLD
+}
+
+export function recordBreakerFailure(provider: string, now = Date.now()): void {
+  const failures = pruneBreaker(provider, now)
+  if (!breakerState.has(provider) && breakerState.size >= BREAKER_MAX_PROVIDERS) {
+    const oldest = breakerState.keys().next()
+    if (!oldest.done) breakerState.delete(oldest.value)
+  }
+  breakerState.set(provider, [...failures, now])
+}
+
+export function recordBreakerSuccess(provider: string): void {
+  breakerState.delete(provider)
 }
 
 export * as SessionRetry from "./retry"

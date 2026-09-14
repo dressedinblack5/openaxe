@@ -344,6 +344,9 @@ export default {
       yield* tx.run(
         `CREATE INDEX \`session_workspace_time_created_idx\` ON \`session\` (\`workspace_id\`,\`time_created\`);`,
       )
+      yield* tx.run(`CREATE INDEX \`session_directory_idx\` ON \`session\` (\`directory\`);`)
+      yield* tx.run(`CREATE INDEX \`session_time_updated_idx\` ON \`session\` (\`time_updated\`);`)
+      yield* tx.run(`CREATE INDEX \`session_time_archived_idx\` ON \`session\` (\`time_archived\`);`)
       yield* tx.run(`CREATE INDEX \`todo_session_idx\` ON \`todo\` (\`session_id\`);`)
     })
   },
