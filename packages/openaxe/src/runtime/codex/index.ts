@@ -56,6 +56,10 @@ function modelFromInput(model: string): string | undefined {
   return parts[2] ?? undefined
 }
 
+// ponytail: in-memory session->thread map. Lost on restart (next prompt starts
+// fresh), stale ids self-heal via not-found eviction below.
+const threadBySession = new Map<string, string>()
+
 function stream(input: RuntimeStreamInput) {
   return Stream.unwrap(
     Effect.gen(function* () {
@@ -64,6 +68,8 @@ function stream(input: RuntimeStreamInput) {
         return Stream.make(LLMEvent.providerError({ message: "Codex CLI not found. Install: https://github.com/openai/codex", retryable: false }))
       }
       const staged = yield* Effect.promise(() => stageImages(input.attachments))
+      const sessionId = input.sessionId
+      const threadId = sessionId ? threadBySession.get(sessionId) : undefined
       return codexExec({
         cwd: input.cwd,
         model: modelFromInput(input.model),
@@ -71,7 +77,28 @@ function stream(input: RuntimeStreamInput) {
         images: staged.paths,
         signal: input.signal,
         executable: install.executable,
-      }).pipe(Stream.ensuring(Effect.promise(() => Promise.all(staged.created.map((file) => Bun.file(file).delete().catch(() => undefined))))))
+        ...(threadId ? { threadId } : {}),
+        ...(sessionId
+          ? {
+              onThreadId: (id: string) => {
+                threadBySession.set(sessionId, id)
+              },
+            }
+          : {}),
+      }).pipe(
+        Stream.tap((event) => {
+          if (sessionId && LLMEvent.is.providerError(event)) {
+            const message = (event as unknown as { message?: unknown }).message
+            if (typeof message === "string" && /not found|not loaded|no rollout/i.test(message)) {
+              return Effect.sync(() => {
+                threadBySession.delete(sessionId)
+              })
+            }
+          }
+          return Effect.void
+        }),
+        Stream.ensuring(Effect.promise(() => Promise.all(staged.created.map((file) => Bun.file(file).delete().catch(() => undefined))))),
+      )
     }),
   )
 }

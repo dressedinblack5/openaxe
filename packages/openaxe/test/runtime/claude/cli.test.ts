@@ -107,4 +107,47 @@ describe("claudeExec", () => {
     const deltas = events.filter((e) => e.type === "text-delta").map((e: any) => e.text).join("")
     expect(deltas).toBe("hello")
   })
+
+  test("resume passes the session id via --resume", async () => {
+    _resetClaudeTranslateState()
+    let command: string[] = []
+    const stream = claudeExec({
+      cwd: ".",
+      prompt: "follow up",
+      sessionId: "ses-abc-123",
+      spawner: (cmd) => {
+        command = cmd
+        return fakeChild([], 0)
+      },
+    })
+    await collect(stream)
+    expect(command).toEqual([
+      "claude",
+      "--verbose",
+      "--print",
+      "--output-format",
+      "stream-json",
+      "--include-partial-messages",
+      "--resume",
+      "ses-abc-123",
+      "-p",
+      "follow up",
+    ])
+  })
+
+  test("captures the session id from system init", async () => {
+    _resetClaudeTranslateState()
+    let seen: string | undefined
+    const lines = ['{"type":"system","subtype":"init","session_id":"ses-abc-123"}\n']
+    const stream = claudeExec({
+      cwd: ".",
+      prompt: "hi",
+      onSessionId: (id) => {
+        seen = id
+      },
+      spawner: () => fakeChild(lines, 0),
+    })
+    await collect(stream)
+    expect(seen).toBe("ses-abc-123")
+  })
 })

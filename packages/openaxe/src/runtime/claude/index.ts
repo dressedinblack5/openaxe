@@ -4,7 +4,8 @@
  * Implements `RuntimeAdapter` via `claude --verbose --print --output-format stream-json`.
  * Stream follows the Codex pattern: Stream.scoped + acquireRelease + stop tree-kill.
  */
-import { Effect } from "effect"
+import { Effect, Stream } from "effect"
+import { LLMEvent } from "@opencode-ai/llm"
 import type { AuthStatus, RuntimeAdapter, RuntimeExtension, RuntimeStreamInput } from "../types"
 import { claudeBinaryCandidates } from "./binary"
 import { claudeExec } from "./cli"
@@ -29,13 +30,38 @@ function checkAuth(): Effect.Effect<AuthStatus, never> {
   })
 }
 
+// ponytail: in-memory OpenAxe-session->Claude-session map. Same semantics as codex.
+const sessionByOpenAxeSession = new Map<string, string>()
+
 function stream(input: RuntimeStreamInput) {
+  const openAxeSessionId = input.sessionId
+  const claudeSessionId = openAxeSessionId ? sessionByOpenAxeSession.get(openAxeSessionId) : undefined
   return claudeExec({
     cwd: input.cwd,
     model: modelFromInput(input.model),
     prompt: input.prompt,
     signal: input.signal,
-  })
+    ...(claudeSessionId ? { sessionId: claudeSessionId } : {}),
+    ...(openAxeSessionId
+      ? {
+          onSessionId: (id: string) => {
+            sessionByOpenAxeSession.set(openAxeSessionId, id)
+          },
+        }
+      : {}),
+  }).pipe(
+    Stream.tap((event) => {
+      if (openAxeSessionId && LLMEvent.is.providerError(event)) {
+        const message = (event as unknown as { message?: unknown }).message
+        if (typeof message === "string" && /not found|not loaded|no session|no conversation/i.test(message)) {
+          return Effect.sync(() => {
+            sessionByOpenAxeSession.delete(openAxeSessionId)
+          })
+        }
+      }
+      return Effect.void
+    }),
+  )
 }
 
 export const claudeRuntime: RuntimeAdapter = {

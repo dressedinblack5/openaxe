@@ -13,7 +13,7 @@
 import { spawn, stop, type Child } from "@/util/process"
 import type { Stream } from "effect/Stream"
 import { Effect } from "effect"
-import { concat, flatMap, fromIterable, make, scoped, unwrap } from "effect/Stream"
+import { concat, flatMap, fromIterable, make, scoped, tap, unwrap } from "effect/Stream"
 import { LLMEvent } from "@opencode-ai/llm"
 import { codexBinaryCandidates, isBinaryNotFoundError } from "./binary"
 import { jsonlFrames } from "./jsonl"
@@ -38,18 +38,43 @@ export interface CodexExecOptions {
    * `spawn` from `@/util/process`. Keep the real command vector unchanged.
    */
   readonly spawner?: (cmd: string[], opts: Parameters<typeof spawn>[1]) => Child
+  /**
+   * Native thread to resume (`codex exec resume <id>`). Absent preserves the
+   * legacy fresh-thread behavior.
+   */
+  readonly threadId?: string
+  /** Called once per stream with the new thread id from `thread.started`. */
+  readonly onThreadId?: (id: string) => void
 }
 
 /** Build the `codex exec --json` argument vector. */
 function codexArgs(options: CodexExecOptions): string[] {
+  // ponytail: `exec resume` rejects -s/--sandbox — same policy via -c sandbox_mode
+  if (options.threadId) {
+    const args = ["exec", "resume", options.threadId, "--json", "--skip-git-repo-check", "--cd", options.cwd, "-c", "sandbox_mode=workspace-write"]
+    if (options.model) args.push("--model", options.model)
+    return pushPromptAndImages(args, options)
+  }
   const args = ["exec", "--json", "--skip-git-repo-check", "--cd", options.cwd, "--sandbox", "workspace-write"]
   if (options.model) args.push("--model", options.model)
+  return pushPromptAndImages(args, options)
+}
+
+function pushPromptAndImages(args: string[], options: CodexExecOptions): string[] {
   const images = options.images ?? []
   // Codex 0.154.0 defines --image as `<FILE>...`; a prompt after the last
   // image flag is consumed as another image and Codex then reads stdin.
   args.push(options.prompt.trim() || (images.length > 0 ? "Describe the attached image." : options.prompt))
   for (const image of images) args.push("--image", image)
   return args
+}
+
+/** Thread id from a `thread.started` frame — top-level in current CLI, payload-tolerant. */
+function threadIdOf(frame: Record<string, unknown> | null): string | null {
+  if (!frame || frame.type !== "thread.started") return null
+  if (typeof frame.thread_id === "string" && frame.thread_id) return frame.thread_id
+  const payload = frame.payload as Record<string, unknown> | undefined
+  return typeof payload?.thread_id === "string" && payload.thread_id ? payload.thread_id : null
 }
 
 /** Translate one frame into LLMEvents (empty for ignored frames). */
@@ -138,6 +163,10 @@ export function codexExec(options: CodexExecOptions): Stream<LLMEvent, never> {
 
         // Stream + translate frames; append a terminal based on exit signal.
         return jsonlFrames(child.stdout).pipe(
+          tap((frame) => {
+            const id = threadIdOf(frame)
+            return id && options.onThreadId ? Effect.sync(() => options.onThreadId!(id)) : Effect.void
+          }),
           flatMap((frame) => fromIterable(eventsForFrame(frame))),
           concat(terminalEvents(child, stderrChunks, options.signal)),
         )

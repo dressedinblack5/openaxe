@@ -178,4 +178,47 @@ describe("codexExec", () => {
     const events = await collect(stream)
     expect(events.some((e) => LLMEvent.is.providerError(e))).toBe(true)
   })
+
+  test("resume passes the thread id via exec resume without --sandbox", async () => {
+    let command: string[] = []
+    const stream = codexExec({
+      cwd: ".",
+      prompt: "follow up",
+      threadId: "0199a213-81c0-7800-8aa1-bbab2a035a53",
+      spawner: (cmd) => {
+        command = cmd
+        return fakeChild([], 0)
+      },
+    })
+    await collect(stream)
+    expect(command).toEqual([
+      "codex",
+      "exec",
+      "resume",
+      "0199a213-81c0-7800-8aa1-bbab2a035a53",
+      "--json",
+      "--skip-git-repo-check",
+      "--cd",
+      ".",
+      "-c",
+      "sandbox_mode=workspace-write",
+      "follow up",
+    ])
+    expect(command).not.toContain("--sandbox")
+  })
+
+  test("captures the thread id from thread.started", async () => {
+    let seen: string | undefined
+    const lines = ['{"type":"thread.started","thread_id":"abc-123"}\n']
+    const stream = codexExec({
+      cwd: ".",
+      prompt: "hi",
+      onThreadId: (id) => {
+        seen = id
+      },
+      spawner: () => fakeChild(lines, 0),
+    })
+    await collect(stream)
+    expect(seen).toBe("abc-123")
+  })
 })

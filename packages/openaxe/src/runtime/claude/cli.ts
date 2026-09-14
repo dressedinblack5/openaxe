@@ -7,7 +7,7 @@
 import { spawn, stop, type Child } from "@/util/process"
 import type { Stream } from "effect/Stream"
 import { Effect } from "effect"
-import { concat, flatMap, fromIterable, make, scoped, unwrap } from "effect/Stream"
+import { concat, flatMap, fromIterable, make, scoped, tap, unwrap } from "effect/Stream"
 import { LLMEvent } from "@opencode-ai/llm"
 import { claudeBinaryCandidates, isClaudeBinaryNotFoundError } from "./binary"
 import { jsonlFrames } from "../codex/jsonl"
@@ -19,12 +19,27 @@ export interface ClaudeExecOptions {
   readonly prompt: string
   readonly signal?: AbortSignal
   readonly spawner?: (cmd: string[], opts: Parameters<typeof spawn>[1]) => Child
+  /**
+   * Claude session to resume (`--resume <id>`). Absent preserves the legacy
+   * fresh-session behavior.
+   */
+  readonly sessionId?: string
+  /** Called once per stream with the session id from `system/init` or `result`. */
+  readonly onSessionId?: (id: string) => void
 }
 
 function claudeArgs(options: ClaudeExecOptions): string[] {
-  const args = ["--verbose", "--print", "--output-format", "stream-json", "--include-partial-messages", "-p", options.prompt]
+  const args = ["--verbose", "--print", "--output-format", "stream-json", "--include-partial-messages"]
+  if (options.sessionId) args.push("--resume", options.sessionId)
+  args.push("-p", options.prompt)
   if (options.model) args.push("--model", options.model)
   return args
+}
+
+/** Session id from a `system/init` or `result` frame (top-level `session_id`). */
+function sessionIdOf(frame: Record<string, unknown> | null): string | null {
+  if (!frame || (frame.type !== "system" && frame.type !== "result")) return null
+  return typeof frame.session_id === "string" && frame.session_id ? frame.session_id : null
 }
 
 function eventsForFrame(frame: Record<string, unknown> | null): ReadonlyArray<LLMEvent> {
@@ -93,6 +108,10 @@ export function claudeExec(options: ClaudeExecOptions): Stream<LLMEvent, never> 
         }
 
         return jsonlFrames(child.stdout).pipe(
+          tap((frame) => {
+            const id = sessionIdOf(frame)
+            return id && options.onSessionId ? Effect.sync(() => options.onSessionId!(id)) : Effect.void
+          }),
           flatMap((frame) => fromIterable(eventsForFrame(frame))),
           concat(terminalEvents(child, stderrChunks, options.signal)),
         )
