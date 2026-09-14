@@ -93,6 +93,11 @@ const GO_UPSELL_PROVIDERS = new Set(["opencode", "opencode-go"])
 
 export const alwaysSeparate = new WeakSet<BoxRenderable>()
 
+// Message scrollback windowing (not truncation): only the tail is mounted,
+// older messages are revealed by expanding the window.
+export const MESSAGE_WINDOW = 100
+const MESSAGE_WINDOW_STEP = 100
+
 type RetryAction = Extract<SessionStatus, { type: "retry" }>["action"]
 
 function goUpsellKeys(action: RetryAction) {
@@ -211,6 +216,9 @@ export function Session() {
       .toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   })
   const messages = createMemo(() => sync.data.message[route.sessionID] ?? [])
+  const [visibleMessageCount, setVisibleMessageCount] = createSignal(MESSAGE_WINDOW)
+  const visibleMessages = createMemo(() => messages().slice(-visibleMessageCount()))
+  const hiddenMessageCount = createMemo(() => messages().length - visibleMessages().length)
   const foregroundTasks = createMemo(() =>
     sync.data.capabilities.experimentalBackgroundSubagents
       ? messages().flatMap((message) =>
@@ -410,6 +418,11 @@ export function Session() {
     const targetID = findNextVisibleMessage(direction)
 
     if (!targetID) {
+      if (direction === "prev" && hiddenMessageCount() > 0) {
+        showOlderMessages()
+        dialog.clear()
+        return
+      }
       scroll.scrollBy(direction === "next" ? scroll.height : -scroll.height)
       dialog.clear()
       return
@@ -418,6 +431,16 @@ export function Session() {
     const child = scroll.getChildren().find((c) => c.id === targetID)
     if (child) scroll.scrollBy(child.y - scroll.y - 1)
     dialog.clear()
+  }
+
+  function showOlderMessages() {
+    if (!scroll || scroll.isDestroyed) return
+    const previousHeight = scroll.scrollHeight
+    setVisibleMessageCount((count) => Math.min(messages().length, count + MESSAGE_WINDOW_STEP))
+    requestAnimationFrame(() => {
+      if (!scroll || scroll.isDestroyed) return
+      scroll.scrollBy(scroll.scrollHeight - previousHeight)
+    })
   }
 
   function toBottom() {
@@ -826,7 +849,11 @@ export function Session() {
       category: "Session",
       hidden: true,
       run: () => {
-        scroll.scrollTo(0)
+        setVisibleMessageCount(Math.max(messages().length, MESSAGE_WINDOW))
+        setTimeout(() => {
+          if (!scroll || scroll.isDestroyed) return
+          scroll.scrollTo(0)
+        }, 50)
         dialog.clear()
       },
     },
@@ -862,10 +889,20 @@ export function Session() {
           )
 
           if (hasValidTextPart) {
+            const targetID = message.id
             const child = scroll.getChildren().find((child) => {
-              return child.id === message.id
+              return child.id === targetID
             })
-            if (child) scroll.scrollBy(child.y - scroll.y - 1)
+            if (child) {
+              scroll.scrollBy(child.y - scroll.y - 1)
+            } else {
+              setVisibleMessageCount(messages.length - i)
+              setTimeout(() => {
+                if (!scroll || scroll.isDestroyed) return
+                const expanded = scroll.getChildren().find((child) => child.id === targetID)
+                if (expanded) scroll.scrollBy(expanded.y - scroll.y - 1)
+              }, 50)
+            }
             break
           }
         }
@@ -1158,7 +1195,12 @@ export function Session() {
   })
 
   // snap to bottom when session changes
-  createEffect(on(() => route.sessionID, toBottom))
+  createEffect(
+    on(() => route.sessionID, () => {
+      setVisibleMessageCount(MESSAGE_WINDOW)
+      toBottom()
+    }),
+  )
 
   return (
     <LocationProvider location={location()}>
@@ -1211,7 +1253,12 @@ export function Session() {
                 scrollAcceleration={scrollAcceleration()}
               >
                 <box height={1} />
-                <For each={messages()}>
+                <Show when={hiddenMessageCount() > 0}>
+                  <box flexShrink={0} paddingLeft={2} onMouseUp={showOlderMessages}>
+                    <text fg={theme.textMuted}>Show {hiddenMessageCount()} older messages</text>
+                  </box>
+                </Show>
+                <For each={visibleMessages()}>
                   {(message, index) => {
                     const rvID = revert()?.messageID
                     return (
