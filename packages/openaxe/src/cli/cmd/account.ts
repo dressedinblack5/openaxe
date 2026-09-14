@@ -1,4 +1,3 @@
-import { cmd } from "./cmd"
 import { Duration, Effect, Match, Option, Schedule } from "effect"
 import { UI } from "../ui"
 import { Account } from "@/account/account"
