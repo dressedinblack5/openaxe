@@ -194,14 +194,14 @@ describe("codexExec", () => {
     expect(command).toEqual([
       "codex",
       "exec",
-      "resume",
-      "0199a213-81c0-7800-8aa1-bbab2a035a53",
       "--json",
       "--skip-git-repo-check",
       "--cd",
       ".",
       "-c",
       "sandbox_mode=workspace-write",
+      "resume",
+      "0199a213-81c0-7800-8aa1-bbab2a035a53",
       "follow up",
     ])
     expect(command).not.toContain("--sandbox")

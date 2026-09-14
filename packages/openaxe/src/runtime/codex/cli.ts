@@ -50,9 +50,12 @@ export interface CodexExecOptions {
 /** Build the `codex exec --json` argument vector. */
 function codexArgs(options: CodexExecOptions): string[] {
   // ponytail: `exec resume` rejects -s/--sandbox — same policy via -c sandbox_mode
+  // ponytail: `resume` takes flags before the `<SESSION_ID> [PROMPT]`
+  // positionals — anything flag-like after them is rejected as unexpected
   if (options.threadId) {
-    const args = ["exec", "resume", options.threadId, "--json", "--skip-git-repo-check", "--cd", options.cwd, "-c", "sandbox_mode=workspace-write"]
+    const args = ["exec", "--json", "--skip-git-repo-check", "--cd", options.cwd, "-c", "sandbox_mode=workspace-write"]
     if (options.model) args.push("--model", options.model)
+    args.push("resume", options.threadId)
     return pushPromptAndImages(args, options)
   }
   const args = ["exec", "--json", "--skip-git-repo-check", "--cd", options.cwd, "--sandbox", "workspace-write"]
