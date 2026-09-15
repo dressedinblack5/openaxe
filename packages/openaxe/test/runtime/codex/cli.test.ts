@@ -422,6 +422,8 @@ function captureLogs() {
 }
 
 describe("codexRuntime resume hardening", () => {
+  // ponytail: withFakeCodex writes a shebang binary, not executable on Windows.
+  if (process.platform === "win32") return
   test("failed resume starts fresh with a user-visible notice", async () => {
     await withFakeCodex(FAIL_RESUME_SCRIPT, async () => {
       const sessionId = crypto.randomUUID()
