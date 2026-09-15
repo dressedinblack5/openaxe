@@ -13,7 +13,7 @@ A fork of [anomalyco/opencode](https://github.com/anomalyco/opencode) that strip
 New to openaxe? Here's what to read in order:
 
 | If you want to...          | Start here                                                                    |
-| -------------------------- | ----------------------------------------------------------------------------- |
+| ---------------------------- | ----------------------------------------------------------------------------------- |
 | **Try it now**             | [Quick Start](#quick-start) → [User Guide](#user-guide)                       |
 | **Understand the project** | [Features](#features) → [Architecture](#architecture) → [Security](#security) |
 | **Configure your setup**   | [Configuration](#configuration) → [Providers](#preinstalled-plugins)          |
