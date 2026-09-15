@@ -1,5 +1,5 @@
 import { describe, expect, mock, test, beforeEach } from "bun:test"
-import { Effect, Stream } from "effect"
+import { Effect, Fiber, Stream } from "effect"
 import { LLMEvent } from "@opencode-ai/llm"
 import type { ClaudeExecOptions } from "@/runtime/claude/cli"
 
@@ -19,7 +19,7 @@ await mock.module("../../../src/runtime/claude/cli", () => ({
 }))
 
 // Dynamic import so the mock above registers before ./cli is resolved.
-const { _claudeSessionMap, claudeRuntime } = await import("../../../src/runtime/claude/index")
+const { _acquireSessionSlot, _claudeSessionMap, claudeRuntime } = await import("../../../src/runtime/claude/index")
 
 const collect = (stream: Stream.Stream<LLMEvent, never>) => Effect.runPromise(Effect.scoped(Stream.runCollect(stream)))
 
@@ -40,6 +40,28 @@ describe("claudeRuntime session hardening", () => {
     expect(events.some((e) => LLMEvent.is.finish(e))).toBe(true)
     expect(seenCalls.map((c) => c.sessionId)).toEqual(["old-claude-id", undefined])
     expect(_claudeSessionMap.get("oa-1")).toBe("new-claude-id")
+  })
+
+  test("interrupted waiter does not strand the session chain", async () => {
+    const id = "oa-gate-interrupt"
+    const releaseHolder = await Effect.runPromise(_acquireSessionSlot(id))
+    const waiter = Effect.runFork(_acquireSessionSlot(id))
+    // Let the waiter register its gate before interrupting (same sequencing
+    // style as the abort-timing tests in cli.test.ts).
+    await new Promise((r) => setTimeout(r, 20))
+    await Effect.runPromise(Fiber.interrupt(waiter))
+    // The abandoned waiter auto-releases on the holder's release, so the next
+    // acquirer resolves instead of hanging on a dead promise. The holder
+    // releases while the next acquire is pending (releasing first would
+    // serialize them and prove nothing).
+    const pendingNext = Effect.runPromise(_acquireSessionSlot(id).pipe(Effect.timeout("5 seconds")))
+    releaseHolder()
+    const releaseNext = await pendingNext
+    releaseNext()
+    // Idempotent release: double-release is a no-op, chain still drains.
+    releaseNext()
+    const releaseLast = await Effect.runPromise(_acquireSessionSlot(id).pipe(Effect.timeout("5 seconds")))
+    releaseLast()
   })
 
   test("image attachments are a clear providerError, never a silent drop", async () => {

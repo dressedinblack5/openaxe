@@ -83,7 +83,7 @@ describe("claudeExec", () => {
     expect(killed).toBe(1)
   })
 
-  test("abort after clean exit still reports stop", async () => {
+  test("abort while exit is pending reports other (abort wins over exit code)", async () => {
     _resetClaudeTranslateState()
     const ac = new AbortController()
     let resolveExit!: (code: number) => void
@@ -95,13 +95,41 @@ describe("claudeExec", () => {
     stdout.push('{"type":"assistant","message":{"content":[{"type":"text","text":"hi"}]}}\n')
     stdout.push(null)
     // stdout EOF is consumed before terminalEvents waits on exit — the abort
-    // below lands while the exit is still pending, i.e. after a clean exit.
+    // below lands while the exit is still pending, so cancel wins over the
+    // clean exit that resolves afterwards.
     await new Promise((r) => setTimeout(r, 20))
     ac.abort()
     resolveExit(0)
     const events = await pending
     const fin = events.find((e) => LLMEvent.is.finish(e)) as any
+    expect(fin?.reason).toBe("other")
+  })
+
+  test("abort after clean exit still reports stop", async () => {
+    _resetClaudeTranslateState()
+    const ac = new AbortController()
+    const lines = ['{"type":"assistant","message":{"content":[{"type":"text","text":"hi"}]}}\n']
+    const stream = claudeExec({ cwd: ".", prompt: "hi", signal: ac.signal, spawner: () => fakeChild(lines, 0) })
+    const events = await collect(stream)
+    // Abort lands after the stream already finished — history is unchanged.
+    ac.abort()
+    const fin = events.find((e) => LLMEvent.is.finish(e)) as any
     expect(fin?.reason).toBe("stop")
+  })
+
+  test("concurrent streams do not share translator counter state", async () => {
+    const lines = (text: string) => [
+      `{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"${text}"}}}\n`,
+    ]
+    const streamA = claudeExec({ cwd: ".", prompt: "a", spawner: () => fakeChild(lines("A"), 0) })
+    const streamB = claudeExec({ cwd: ".", prompt: "b", spawner: () => fakeChild(lines("B"), 0) })
+    const [eventsA, eventsB] = await Promise.all([collect(streamA), collect(streamB)])
+    const startId = (events: ReadonlyArray<LLMEvent>) =>
+      (events.find((e) => e.type === "text-start") as unknown as { id: string } | undefined)?.id
+    // A shared singleton would hand the second stream claude-text-1; per-stream
+    // translators both start at claude-text-0.
+    expect(startId([...eventsA])).toBe("claude-text-0")
+    expect(startId([...eventsB])).toBe("claude-text-0")
   })
 
   test("spawn failure includes code/errno in message", async () => {

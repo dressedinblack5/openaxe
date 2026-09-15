@@ -8,8 +8,7 @@
  * - CLI missing (spawn failure) → emits a `ProviderError` and completes.
  * - Non-zero exit with no usable output → emits a `ProviderError`.
  * - Cancellation (signal aborted) → kills the process tree and emits a
- *   terminal `Finish` with reason `"unknown"` (the schema-valid cancel
- *   reason — `FinishReason` has no `"other"` literal, so `"other"` throws).
+ *   terminal `Finish` with reason `"other"` (the schema-valid cancel reason).
  */
 import { spawn, stop, type Child } from "@/util/process"
 import type { Stream } from "effect/Stream"
@@ -18,7 +17,7 @@ import { concat, flatMap, fromIterable, make, scoped, tap, unwrap } from "effect
 import { LLMEvent } from "@opencode-ai/llm"
 import { codexBinaryCandidates, isBinaryNotFoundError } from "./binary"
 import { jsonlFrames } from "./jsonl"
-import { translateCodexFrame } from "./translate"
+import { createCodexTranslator } from "./translate"
 
 export interface CodexExecOptions {
   readonly cwd: string
@@ -87,9 +86,12 @@ function threadIdOf(frame: Record<string, unknown> | null): string | null {
 }
 
 /** Translate one frame into LLMEvents (empty for ignored frames). */
-function eventsForFrame(frame: Record<string, unknown> | null): ReadonlyArray<LLMEvent> {
+function eventsForFrame(
+  translate: (frame: Record<string, unknown>) => readonly LLMEvent[] | undefined,
+  frame: Record<string, unknown> | null,
+): ReadonlyArray<LLMEvent> {
   if (frame === null) return []
-  return translateCodexFrame(frame) ?? []
+  return translate(frame) ?? []
 }
 
 /**
@@ -98,7 +100,7 @@ function eventsForFrame(frame: Record<string, unknown> | null): ReadonlyArray<LL
  * The process is spawned inside a scoped effect so it is killed (taskkill tree
  * on Windows) if the consumer stops the stream early. Emits text/reasoning/
  * tool-call events, plus a `provider-error` on CLI failure and a terminal
- * `finish` (reason "unknown" on cancellation, else "stop").
+ * `finish` (reason "other" on cancellation, else "stop").
  */
 function spawnWithCandidates(
   args: string[],
@@ -158,6 +160,11 @@ export function codexExec(options: CodexExecOptions): Stream<LLMEvent, never> {
           (child) => Effect.promise(() => stop(child)),
         )
 
+        // One translator per spawned process so concurrent streams never
+        // share text/tool id counters. onThreadId stays independent of
+        // translate (fires via threadIdOf below).
+        const translator = createCodexTranslator()
+
         if (!child.stdout) {
           // Spawn failed (missing binary or a fake whose stdout is absent).
           // ponytail: log the cause at the spawn site — the user-facing
@@ -180,7 +187,7 @@ export function codexExec(options: CodexExecOptions): Stream<LLMEvent, never> {
             const id = threadIdOf(frame)
             return id && options.onThreadId ? Effect.sync(() => options.onThreadId!(id)) : Effect.void
           }),
-          flatMap((frame) => fromIterable(eventsForFrame(frame))),
+          flatMap((frame) => fromIterable(eventsForFrame(translator.translate, frame))),
           concat(terminalEvents(child, stderrChunks, options.signal)),
         )
       }),

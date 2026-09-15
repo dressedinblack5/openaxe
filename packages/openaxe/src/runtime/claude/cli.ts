@@ -11,7 +11,7 @@ import { concat, flatMap, fromIterable, make, scoped, tap, unwrap } from "effect
 import { LLMEvent } from "@opencode-ai/llm"
 import { claudeBinaryCandidates, isClaudeBinaryNotFoundError } from "./binary"
 import { jsonlFrames } from "../codex/jsonl"
-import { translateClaudeFrame } from "./translate"
+import { createClaudeTranslator } from "./translate"
 
 export interface ClaudeExecOptions {
   readonly cwd: string
@@ -46,11 +46,6 @@ function claudeArgs(options: ClaudeExecOptions): string[] {
 function sessionIdOf(frame: Record<string, unknown> | null): string | null {
   if (!frame || (frame.type !== "system" && frame.type !== "result")) return null
   return typeof frame.session_id === "string" && frame.session_id ? frame.session_id : null
-}
-
-function eventsForFrame(frame: Record<string, unknown> | null): ReadonlyArray<LLMEvent> {
-  if (frame === null) return []
-  return translateClaudeFrame(frame) ?? []
 }
 
 function spawnWithCandidates(
@@ -126,12 +121,16 @@ export function claudeExec(options: ClaudeExecOptions): Stream<LLMEvent, never> 
           child.stderr.on("data", (chunk: string) => stderrChunks.push(chunk))
         }
 
+        // One translator per spawned process so concurrent streams never
+        // share text/tool id counters or open-text tracking.
+        const translator = createClaudeTranslator()
+
         return jsonlFrames(child.stdout).pipe(
           tap((frame) => {
             const id = sessionIdOf(frame)
             return id && options.onSessionId ? Effect.sync(() => options.onSessionId!(id)) : Effect.void
           }),
-          flatMap((frame) => fromIterable(eventsForFrame(frame))),
+          flatMap((frame) => fromIterable(frame === null ? [] : (translator.translate(frame) ?? []))),
           concat(terminalEvents(child, stderrChunks, options.signal)),
         )
       }),
@@ -151,13 +150,17 @@ function terminalEvents(child: Child, stderrChunks: string[], signal?: AbortSign
   return scoped(
     unwrap(
       Effect.gen(function* () {
-        // Capture cancellation before waiting on exit: an abort that lands
-        // after the child already exited cleanly still reports `stop`.
+        // ponytail: abort wins over the exit code and is checked BEFORE
+        // waiting on the child (fast cancel) and AGAIN after it exits, so an
+        // abort that races with a clean exit still reports cancel.
         // Match Codex: finish on 0, providerError on non-zero, other on abort.
         if (signal?.aborted) {
           return make(LLMEvent.finish({ reason: "other" }))
         }
         const code = yield* Effect.promise(() => child.exited.catch(() => 1))
+        if (signal?.aborted) {
+          return make(LLMEvent.finish({ reason: "other" }))
+        }
         const stderr = stderrChunks.join("").trim()
         // If we already emitted a providerError from a result frame, still emit finish?
         const event: LLMEvent =

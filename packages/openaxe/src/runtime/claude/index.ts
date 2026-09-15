@@ -64,23 +64,49 @@ function staleResumeReason(event: LLMEvent): string | null {
 // resume in order instead of racing on the session map.
 const sessionChains = new Map<string, Promise<void>>()
 
-function acquireSessionSlot(sessionId: string): Promise<() => void> {
-  const prev = sessionChains.get(sessionId) ?? Promise.resolve()
-  let releaseCurrent!: () => void
-  const current = new Promise<void>((resolve) => {
-    releaseCurrent = resolve
-  })
-  sessionChains.set(sessionId, current)
-  return prev.then(() => {
+// The release gate is created up front (before waiting on the previous
+// holder) and is idempotent, so fiber interruption at any point releases the
+// slot instead of stranding sessionChains with a never-resolving promise.
+// An interrupted waiter auto-releases when its turn arrives, preserving order
+// for later acquirers.
+function acquireSessionSlot(sessionId: string): Effect.Effect<() => void> {
+  return Effect.callback<() => void>((resume, signal) => {
+    const prev = sessionChains.get(sessionId) ?? Promise.resolve()
+    let releaseCurrent!: () => void
+    const current = new Promise<void>((resolve) => {
+      releaseCurrent = resolve
+    })
+    sessionChains.set(sessionId, current)
     let done = false
-    return () => {
+    let settled = false
+    let abandoned = false
+    const release = () => {
       if (done) return
       done = true
       if (sessionChains.get(sessionId) === current) sessionChains.delete(sessionId)
       releaseCurrent()
     }
+    const onPrevSettled = () => {
+      settled = true
+      // Waiter gone: unblock the chain now that our turn arrived.
+      if (abandoned || signal.aborted) release()
+      else resume(Effect.succeed(release))
+    }
+    void prev.then(onPrevSettled, onPrevSettled)
+    signal.addEventListener(
+      "abort",
+      () => {
+        // Still queued: defer release until our turn (preserves order).
+        // Already holding: release now, the fiber is gone (idempotent).
+        if (settled) release()
+        else abandoned = true
+      },
+      { once: true },
+    )
   })
 }
+
+export const _acquireSessionSlot = acquireSessionSlot
 
 function stream(input: RuntimeStreamInput) {
   return Stream.unwrap(
@@ -119,28 +145,34 @@ function stream(input: RuntimeStreamInput) {
             : {}),
         })
       if (!openAxeSessionId) return runOnce(undefined).pipe(Stream.ensuring(cleanup))
-      const release = yield* Effect.promise(() => acquireSessionSlot(openAxeSessionId))
+      const release = yield* acquireSessionSlot(openAxeSessionId)
       const resumeId = sessionByOpenAxeSession.get(openAxeSessionId)
       if (!resumeId) return runOnce(undefined).pipe(Stream.ensuring(cleanup.pipe(Effect.andThen(Effect.sync(release)))))
-      const first = yield* Effect.promise(() => Effect.runPromise(Effect.scoped(Stream.runCollect(runOnce(resumeId)))))
-      const staleReason = [...first].map(staleResumeReason).find((reason) => reason !== null) ?? null
-      if (!staleReason) {
+      return yield* Effect.gen(function* () {
+        const first = yield* Effect.promise(() => Effect.runPromise(Effect.scoped(Stream.runCollect(runOnce(resumeId)))))
+        const staleReason = [...first].map(staleResumeReason).find((reason) => reason !== null) ?? null
+        if (!staleReason) {
+          yield* cleanup
+          yield* Effect.sync(release)
+          return Stream.fromIterable(first)
+        }
+        sessionByOpenAxeSession.delete(openAxeSessionId)
+        const fresh = yield* Effect.promise(() => Effect.runPromise(Effect.scoped(Stream.runCollect(runOnce(undefined)))))
         yield* cleanup
         yield* Effect.sync(release)
-        return Stream.fromIterable(first)
-      }
-      sessionByOpenAxeSession.delete(openAxeSessionId)
-      const fresh = yield* Effect.promise(() => Effect.runPromise(Effect.scoped(Stream.runCollect(runOnce(undefined)))))
-      yield* cleanup
-      yield* Effect.sync(release)
-      return Stream.concat(
-        Stream.make(
-          LLMEvent.providerError({
-            message: `Previous Claude session ${resumeId} unavailable (${staleReason}); started a new session`,
-            retryable: false,
-          }),
-        ),
-        Stream.fromIterable(fresh),
+        return Stream.concat(
+          Stream.make(
+            LLMEvent.providerError({
+              message: `Previous Claude session ${resumeId} unavailable (${staleReason}); started a new session`,
+              retryable: false,
+            }),
+          ),
+          Stream.fromIterable(fresh),
+        )
+      }).pipe(
+        // Backstop for interruption mid-collect: the explicit releases above
+        // are skipped, so release here (idempotent, a success-path no-op).
+        Effect.ensuring(Effect.sync(release)),
       )
     }),
   )

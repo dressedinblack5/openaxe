@@ -71,11 +71,13 @@ function rememberThread(sessionId: string, id: string): void {
 }
 
 // ponytail: promise-chain gate per session — two concurrent streams for one
-// sessionId must not read the same resume id before either updates it.
+// sessionId must not read the same resume id before either updates it. The
+// gate is held for the whole stream lifetime (released via Stream.ensuring)
+// because live attempts update the resume map mid-stream via onThreadId.
 const sessionTurns = new Map<string, Promise<void>>()
 
-async function withSessionTurn<T>(sessionId: string | undefined, fn: () => Promise<T>): Promise<T> {
-  if (!sessionId) return fn()
+function acquireSessionTurn(sessionId: string | undefined): Promise<() => void> {
+  if (!sessionId) return Promise.resolve(() => {})
   const previous = sessionTurns.get(sessionId)
   let release!: () => void
   const gate = new Promise<void>((resolve) => {
@@ -83,17 +85,46 @@ async function withSessionTurn<T>(sessionId: string | undefined, fn: () => Promi
   })
   const entry = (previous ?? Promise.resolve()).catch(() => {}).then(() => gate)
   sessionTurns.set(sessionId, entry)
-  try {
-    await (previous ?? Promise.resolve()).catch(() => {})
-    return await fn()
-  } finally {
-    release()
-    if (sessionTurns.get(sessionId) === entry) sessionTurns.delete(sessionId)
-  }
+  return (previous ?? Promise.resolve())
+    .catch(() => {})
+    .then(() => () => {
+      release()
+      if (sessionTurns.get(sessionId) === entry) sessionTurns.delete(sessionId)
+    })
 }
 
 function describeAttachment(attachment: RuntimeStreamInput["attachments"][number]): string {
   return attachment.filename ? `${attachment.filename} (${attachment.mime})` : attachment.mime
+}
+
+/**
+ * Live attempt: streams codexExec output directly to the consumer. Used for
+ * fresh threads and resume retries, where no resume-rejection decision can
+ * follow, so nothing needs buffering.
+ */
+function liveAttempt(
+  input: RuntimeStreamInput,
+  executable: string,
+  images: string[],
+  threadId: string | undefined,
+): Stream.Stream<LLMEvent, never> {
+  const sessionId = input.sessionId
+  return codexExec({
+    cwd: input.cwd,
+    model: modelFromInput(input.model),
+    prompt: input.prompt,
+    images,
+    signal: input.signal,
+    executable,
+    ...(threadId ? { threadId } : {}),
+    ...(sessionId
+      ? {
+          onThreadId: (id: string) => {
+            rememberThread(sessionId, id)
+          },
+        }
+      : {}),
+  })
 }
 
 async function collectAttempt(
@@ -132,13 +163,25 @@ async function collectAttempt(
 
 /**
  * A resume attempt failed when the CLI errored before establishing a thread
- * (no `thread.started`, no content) — any startup providerError counts, not
- * just "not found" wording, since a stale id can be rejected many ways.
+ * (no `thread.started`, no content) AND the error names the resume itself
+ * (thread/session/resume/rollout wording, mirroring claude's
+ * STALE_RESUME_PATTERN approach — stale wording varies across CLI versions).
+ * Any other lone startup providerError (auth, binary, cwd) is genuine and
+ * propagates as-is instead of triggering a silent double-execution.
  */
+const STALE_RESUME_PATTERN = /thread|session|resume|rollout|unavailable/i
+
+function staleResumeReason(event: LLMEvent): string | null {
+  if (!LLMEvent.is.providerError(event)) return null
+  const message = (event as unknown as { message?: unknown }).message
+  return typeof message === "string" && STALE_RESUME_PATTERN.test(message) ? message : null
+}
+
 function isResumeRejected(events: ReadonlyArray<LLMEvent>, sawThread: boolean): boolean {
   if (sawThread) return false
   if (!events.some((event) => LLMEvent.is.providerError(event))) return false
-  return !events.some((event) => !LLMEvent.is.providerError(event) && !LLMEvent.is.finish(event))
+  if (events.some((event) => !LLMEvent.is.providerError(event) && !LLMEvent.is.finish(event))) return false
+  return events.some((event) => staleResumeReason(event) !== null)
 }
 
 function firstErrorMessage(events: ReadonlyArray<LLMEvent>): string {
@@ -151,21 +194,32 @@ function firstErrorMessage(events: ReadonlyArray<LLMEvent>): string {
   return "unknown error"
 }
 
-async function runWithResume(input: RuntimeStreamInput, executable: string, images: string[]): Promise<LLMEvent[]> {
+/**
+ * Resume-aware attempt runner.
+ *
+ * Buffering tradeoff: a resume first-attempt is collected rather than
+ * streamed live because rejection is only knowable at process exit (no
+ * thread started + resume-worded error) and a rejected attempt must stay
+ * invisible — on retry the consumer sees only the notice plus the retry's
+ * events. Fresh attempts and retries stream live via codexExec.
+ */
+function runWithResume(input: RuntimeStreamInput, executable: string, images: string[]): Stream.Stream<LLMEvent, never> {
   const sessionId = input.sessionId
   const attempted = sessionId ? threadBySession.get(sessionId) : undefined
-  const first = await collectAttempt(input, executable, images, attempted)
-  if (!sessionId || !attempted || !isResumeRejected(first.events, first.sawThread)) return first.events
-  threadBySession.delete(sessionId)
-  const reason = firstErrorMessage(first.events)
-  const fresh = await collectAttempt(input, executable, images, undefined)
-  return [
-    LLMEvent.providerError({
-      message: `Previous Codex thread ${attempted} unavailable (${reason}); started a new thread`,
-      retryable: false,
+  if (!sessionId || !attempted) return liveAttempt(input, executable, images, undefined)
+  return Stream.unwrap(
+    Effect.promise(async () => {
+      const first = await collectAttempt(input, executable, images, attempted)
+      if (!isResumeRejected(first.events, first.sawThread)) return Stream.fromIterable(first.events)
+      threadBySession.delete(sessionId)
+      const reason = firstErrorMessage(first.events)
+      const notice = LLMEvent.providerError({
+        message: `Previous Codex thread ${attempted} unavailable (${reason}); started a new thread`,
+        retryable: false,
+      })
+      return Stream.concat(Stream.make(notice), liveAttempt(input, executable, images, undefined))
     }),
-    ...fresh.events,
-  ]
+  )
 }
 
 function stream(input: RuntimeStreamInput) {
@@ -185,8 +239,11 @@ function stream(input: RuntimeStreamInput) {
       const cleanup = Effect.promise(() =>
         Promise.all(staged.created.map((file) => Bun.file(file).delete().catch(() => undefined))),
       )
-      const events = yield* Effect.promise(() => withSessionTurn(input.sessionId, () => runWithResume(input, install.executable, staged.paths)))
-      return Stream.fromIterable(events).pipe(Stream.ensuring(cleanup))
+      const releaseTurn = yield* Effect.promise(() => acquireSessionTurn(input.sessionId))
+      return runWithResume(input, install.executable, staged.paths).pipe(
+        Stream.ensuring(Effect.sync(() => releaseTurn())),
+        Stream.ensuring(cleanup),
+      )
     }),
   )
 }

@@ -292,6 +292,20 @@ describe("codexExec", () => {
     expect(failure?.message).toContain("ENOENT")
     expect(failure?.message).toContain("errno -2")
   })
+
+  test("concurrent streams keep separate translator counters", async () => {
+    const lines = ['{"type":"agent_message","payload":{"message":{"content":"hi"}}}\n']
+    const textId = (events: readonly LLMEvent[]) =>
+      (events.find((e) => LLMEvent.is.textStart(e)) as { id?: string } | undefined)?.id
+    const [a, b] = await Promise.all([
+      collect(codexExec({ cwd: ".", prompt: "hi", spawner: () => fakeChild(lines, 0) })),
+      collect(codexExec({ cwd: ".", prompt: "hi", spawner: () => fakeChild(lines, 0) })),
+    ])
+    // Per-stream translators: both start at codex-text-0 (a shared singleton
+    // would hand the second stream codex-text-1).
+    expect(textId([...a])).toBe("codex-text-0")
+    expect(textId([...b])).toBe("codex-text-0")
+  })
 })
 
 const FAIL_RESUME_SCRIPT = `#!/bin/sh
@@ -338,6 +352,27 @@ for a in "$@"; do
   prev="$a"
 done
 printf '{"type":"thread.started","thread_id":"%s"}\\n' "$id"
+printf '%s\\n' '{"type":"agent_message","payload":{"message":{"content":[{"type":"text","text":"hi"}]}}}'
+exit 0
+`
+
+const AUTH_FAIL_SCRIPT = `#!/bin/sh
+if [ "$1" = "--version" ]; then
+  echo "codex-cli 0.154.0"
+  exit 0
+fi
+echo "$@" >> "__FAKE_LOG__"
+prev=""
+resume_id=""
+for a in "$@"; do
+  if [ "$prev" = "resume" ]; then resume_id="$a"; fi
+  prev="$a"
+done
+if [ -n "$resume_id" ]; then
+  echo "error: Not logged in. Run codex login to authenticate." >&2
+  exit 1
+fi
+printf '{"type":"thread.started","thread_id":"t-auth"}\\n'
 printf '%s\\n' '{"type":"agent_message","payload":{"message":{"content":[{"type":"text","text":"hi"}]}}}'
 exit 0
 `
@@ -399,6 +434,22 @@ describe("codexRuntime resume hardening", () => {
       expect(second.some((e) => LLMEvent.is.finish(e))).toBe(true)
       const third = await collect(codexRuntime.stream({ ...input, attachments: [] }))
       expect(third.some((e) => LLMEvent.is.providerError(e))).toBe(false)
+    })
+  })
+
+  test("genuine startup errors propagate with their real message and no retry", async () => {
+    await withFakeCodex(AUTH_FAIL_SCRIPT, async (log) => {
+      const sessionId = crypto.randomUUID()
+      const input = { model: "runtime:codex:gpt-5.4", prompt: "hi", cwd: tmpdir(), sessionId, attachments: [] as const }
+      const first = await collect(codexRuntime.stream({ ...input, attachments: [] }))
+      expect(first.some((e) => LLMEvent.is.finish(e))).toBe(true)
+      const second = await collect(codexRuntime.stream({ ...input, attachments: [] }))
+      const messages = [...second].map((e) => (e as { message?: string }).message ?? "")
+      expect(messages.some((m) => m.includes("Not logged in"))).toBe(true)
+      expect(messages.some((m) => m.includes("started a new thread"))).toBe(false)
+      const lines = readFileSync(log, "utf8").trim().split("\n")
+      expect(lines).toHaveLength(2)
+      expect(lines.filter((l) => l.includes("resume"))).toHaveLength(1)
     })
   })
 
