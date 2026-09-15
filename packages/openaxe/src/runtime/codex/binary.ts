@@ -1,6 +1,7 @@
 import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
+import { Effect } from "effect"
 import type { ResolvedInstall } from "../types"
 
 // ponytail: Windows-safe binary resolution without hardcoding a username.
@@ -127,8 +128,9 @@ export interface ResolveDeps {
 /**
  * Resolve ONE coherent Codex installation.
  * - Probes every candidate's version (never trusts existence alone).
- * - Validates required companions for absolute-path candidates; a bare PATH
- *   name has no checkable siblings and counts as complete when versionable.
+ * - Validates required companions beside the binary, resolving bare PATH
+ *   names via PATH lookup first; an unresolvable PATH binary is unverified
+ *   and never claims complete:true.
  * - Prefers the first COMPLETE install; falls back to the first versionable
  *   (incomplete) one with a safe reason; null when nothing answers.
  */
@@ -137,33 +139,58 @@ export async function resolveCodexInstall(deps: ResolveDeps): Promise<ResolvedIn
   for (const candidate of deps.candidates) {
     const version = await deps.probeVersion(candidate.executable).catch(() => null)
     if (!version) continue
-    const missing = missingCompanions(candidate.executable, deps.existsSync)
-    if (missing.length === 0) {
+    const { verified, missing } = companionStatus(candidate.executable, deps.existsSync)
+    if (verified && missing.length === 0) {
       return { executable: candidate.executable, version, complete: true, reason: null, source: candidate.source }
     }
     fallback ??= {
       executable: candidate.executable,
       version,
       complete: false,
-      reason: `Missing ${missing[0]}`,
+      reason: verified ? `Missing ${missing[0]}` : `Unverified companions for "${candidate.executable}"`,
       source: candidate.source,
     }
   }
   return fallback
 }
 
-function missingCompanions(executable: string, existsSync: (p: string) => boolean): string[] {
-  // ponytail: bare PATH names have no resolvable sibling dir — version probe
-  // is the only check available, so they count as complete when versionable.
-  if (!path.isAbsolute(executable)) return []
-  const dir = path.dirname(executable)
-  return requiredCompanions().filter((name) => {
+/** Resolve a bare binary name against PATH (null when not found). */
+function resolveOnPath(name: string, existsSync: (p: string) => boolean): string | null {
+  const pathEnv = process.env.PATH ?? ""
+  if (!pathEnv) return null
+  const names =
+    process.platform === "win32" && !path.extname(name) ? [name, `${name}.exe`, `${name}.cmd`, `${name}.bat`] : [name]
+  for (const dir of pathEnv.split(path.delimiter)) {
+    if (!dir) continue
+    for (const n of names) {
+      const full = path.join(dir, n)
+      try {
+        if (existsSync(full)) return full
+      } catch {
+        continue
+      }
+    }
+  }
+  return null
+}
+
+function companionStatus(executable: string, existsSync: (p: string) => boolean): { verified: boolean; missing: string[] } {
+  let dir: string | null = null
+  if (path.isAbsolute(executable)) {
+    dir = path.dirname(executable)
+  } else {
+    const resolved = resolveOnPath(executable, existsSync)
+    if (!resolved) return { verified: false, missing: [] }
+    dir = path.dirname(resolved)
+  }
+  const missing = requiredCompanions().filter((name) => {
     try {
       return !existsSync(path.join(dir, name))
     } catch {
       return true
     }
   })
+  return { verified: true, missing }
 }
 
 // ponytail: real filesystem + bounded spawn probe; never throws.
@@ -176,7 +203,13 @@ const realDeps = (candidates: ReadonlyArray<CodexCandidate>): ResolveDeps => ({
       const res = await run([executable, "--version"], { nothrow: true, timeout: 2_000 })
       if (res.code !== 0) return null
       return parseCodexVersion(res.stdout.toString())
-    } catch {
+    } catch (cause) {
+      Effect.runFork(
+        Effect.logWarning("codex version probe failed", {
+          executable,
+          cause: cause instanceof Error ? cause.message : String(cause),
+        }),
+      )
       return null
     }
   },

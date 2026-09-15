@@ -39,6 +39,8 @@ export interface ResolvedInstall {
 export interface RuntimeStreamInput {
   readonly model: string // full runtime model id, e.g. "runtime:codex:gpt-5.2-codex"
   readonly prompt: string
+  /** OpenAxe session id — lets adapters resume a native thread across prompts. */
+  readonly sessionId?: string
   /** Normalized OpenAxe file parts from the current user message. */
   readonly attachments: ReadonlyArray<{
     readonly data: FilePart["data"]

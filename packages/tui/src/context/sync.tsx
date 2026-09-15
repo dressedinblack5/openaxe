@@ -143,6 +143,11 @@ export const {
     const fullSyncedSessions = new Set<string>()
     const syncingSessions = new Map<string, Promise<void>>()
     const hydratingSessions = new Map<string, { messages: Set<string>; parts: Set<string> }>()
+    let bootstrappedWorkspace: string | undefined = undefined
+    function invalidateSessionCache(sessionID?: string) {
+      if (sessionID) fullSyncedSessions.delete(sessionID)
+      else fullSyncedSessions.clear()
+    }
     const touchMessage = (sessionID: string, messageID: string) => {
       hydratingSessions.get(sessionID)?.messages.add(messageID)
     }
@@ -166,9 +171,45 @@ export const {
         .then((x) => (x.data ?? []).toSorted((a, b) => a.id.localeCompare(b.id)))
     }
 
+    let mcpPollInFlight: Promise<void> | undefined
+    async function pollMcpUntilSettled(workspace: string | undefined) {
+      if (mcpPollInFlight) return mcpPollInFlight
+      const task = (async () => {
+        let data: Record<string, McpStatus>
+        try {
+          data = (await sdk.client.mcp.status({ workspace })).data ?? {}
+        } catch {
+          return
+        }
+        setStore("mcp", reconcile(data))
+        // MCP connects lazily; the first snapshot can race an in-flight
+        // connectAll and read back stale `pending`. Re-poll until settled.
+        for (let i = 0; i < 10; i++) {
+          const names = Object.keys(data)
+          if (names.every((n) => data[n]?.status !== "pending")) break
+          await new Promise((r) => setTimeout(r, 2000))
+          try {
+            data = (await sdk.client.mcp.status({ workspace })).data ?? {}
+            setStore("mcp", reconcile(data))
+          } catch {
+            break
+          }
+        }
+      })().finally(() => {
+        mcpPollInFlight = undefined
+      })
+      mcpPollInFlight = task
+      return task
+    }
+
+    function refreshMcp() {
+      return pollMcpUntilSettled(project.workspace.current())
+    }
+
     event.subscribe((event, { workspace }) => {
       switch (event.type) {
         case "server.instance.disposed":
+          invalidateSessionCache()
           void bootstrap()
           break
         case "permission.replied": {
@@ -255,6 +296,7 @@ export const {
           break
 
         case "session.deleted": {
+          invalidateSessionCache(event.properties.info.id)
           const result = search(store.session, event.properties.info.id, (s) => s.id)
           if (result.found) {
             setStore(
@@ -421,6 +463,16 @@ export const {
           break
         }
 
+        case "mcp.tools.changed": {
+          void refreshMcp()
+          break
+        }
+
+        case "server.connected": {
+          void refreshMcp()
+          break
+        }
+
         case "vcs.branch.updated": {
           if (workspace === project.workspace.current()) {
             setStore("vcs", { branch: event.properties.branch })
@@ -437,6 +489,8 @@ export const {
       tuiMark("sync-bootstrap-start")
       const fatal = input.fatal ?? true
       const workspace = project.workspace.current()
+      if (bootstrappedWorkspace !== undefined && bootstrappedWorkspace !== workspace) invalidateSessionCache()
+      bootstrappedWorkspace = workspace
       const projectPromise = project.sync()
       const sessionListPromise = projectPromise.then(async () => listSessions())
 
@@ -527,23 +581,7 @@ export const {
             consoleStatePromise.then((consoleState) => setStore("console_state", reconcile(consoleState))),
             sdk.client.command.list({ workspace }).then((x) => setStore("command", reconcile(x.data ?? []))),
             sdk.client.lsp.status({ workspace }).then((x) => setStore("lsp", reconcile(x.data ?? []))),
-            sdk.client.mcp.status({ workspace }).then(async (x) => {
-              let data = x.data ?? {}
-              setStore("mcp", reconcile(data))
-              // MCP connects lazily; the first snapshot can race an in-flight
-              // connectAll and read back stale `pending`. Re-poll until settled.
-              for (let i = 0; i < 10; i++) {
-                const names = Object.keys(data)
-                if (names.every((n) => data[n]?.status !== "pending")) break
-                await new Promise((r) => setTimeout(r, 2000))
-                try {
-                  data = (await sdk.client.mcp.status({ workspace })).data ?? {}
-                  setStore("mcp", reconcile(data))
-                } catch {
-                  break
-                }
-              }
-            }),
+            pollMcpUntilSettled(workspace),
             sdk.client.experimental.resource
               .list({ workspace })
               .then((x) => setStore("mcp_resource", reconcile(x.data ?? {}))),
@@ -690,6 +728,7 @@ export const {
         },
       },
       bootstrap,
+      refreshMcp,
     }
     return result
   },

@@ -253,6 +253,32 @@ if (!skipInstall && !(await nativeInstallsUpToDate())) {
   await markNativeInstallsUpToDate()
 }
 
+function distName(item: (typeof allTargets)[number]) {
+  return [
+    pkg.name,
+    // changing to win32 flags npm for some reason
+    item.os === "win32" ? "windows" : item.os,
+    item.arch,
+    item.avx2 === false ? "baseline" : undefined,
+    item.abi === undefined ? undefined : item.abi,
+  ]
+    .filter(Boolean)
+    .join("-")
+}
+function compileTarget(item: (typeof allTargets)[number]): Bun.Build.CompileTarget {
+  const arch = item.arch
+  if (item.os === "win32") {
+    if (arch === "arm64") return "bun-windows-arm64"
+    return item.avx2 === false ? "bun-windows-x64-baseline" : "bun-windows-x64"
+  }
+  if (item.os === "darwin") {
+    return item.avx2 === false ? `bun-darwin-${arch}-baseline` : `bun-darwin-${arch}`
+  }
+  if (item.abi === "musl") {
+    return item.avx2 === false ? `bun-linux-${arch}-baseline-musl` : `bun-linux-${arch}-musl`
+  }
+  return item.avx2 === false ? `bun-linux-${arch}-baseline` : `bun-linux-${arch}`
+}
 function platformSuffix(item: (typeof allTargets)[number]) {
   // npm packages use "win32", not "windows" — keep the npm platform name
   return `${item.os}-${item.arch}${item.abi === "musl" ? "-musl" : ""}`
@@ -263,29 +289,11 @@ function nativeLibName(os: string) {
   return "libopentui.so"
 }
 function nativeCopyDir(item: (typeof allTargets)[number]) {
-  const name = [
-    pkg.name,
-    item.os === "win32" ? "windows" : item.os,
-    item.arch,
-    item.avx2 === false ? "baseline" : undefined,
-    item.abi === undefined ? undefined : item.abi,
-  ]
-    .filter(Boolean)
-    .join("-")
-  return `dist/${name}/bin`
+  return `dist/${distName(item)}/bin`
 }
 
 for (const item of targets) {
-  const name = [
-    pkg.name,
-    // changing to win32 flags npm for some reason
-    item.os === "win32" ? "windows" : item.os,
-    item.arch,
-    item.avx2 === false ? "baseline" : undefined,
-    item.abi === undefined ? undefined : item.abi,
-  ]
-    .filter(Boolean)
-    .join("-")
+  const name = distName(item)
   const outfile = `dist/${name}/bin/openaxe`
   if (!cleanFlag && fs.existsSync(outfile) && fs.statSync(outfile).mtimeMs > inputMtime) {
     console.log(`skipping ${name} (up-to-date)`)
@@ -304,7 +312,7 @@ for (const item of targets) {
   const bunfsRoot = item.os === "win32" ? "B:/~BUN/root/" : "/$bunfs/root/"
   const workerRelativePath = path.relative(dir, parserWorker).replaceAll("\\", "/")
 
-  await Bun.build({
+  const result = await Bun.build({
     conditions: ["bun", "node"],
     tsconfig: "./tsconfig.json",
     plugins: [plugin, patchTiktokenLoader],
@@ -318,7 +326,7 @@ for (const item of targets) {
       autoloadDotenv: false,
       autoloadTsconfig: true,
       autoloadPackageJson: true,
-      target: name.replace(pkg.name, "bun") as any,
+      target: compileTarget(item),
       outfile: `dist/${name}/bin/openaxe`,
       execArgv: [`--user-agent=openaxe/${pkg.version}`, "--use-system-ca", "--"],
       windows: {},
@@ -336,6 +344,11 @@ for (const item of targets) {
       ...(item.os === "linux" ? { "process.env.OPENTUI_LIBC": JSON.stringify(item.abi ?? "glibc") } : {}),
     },
   })
+
+  if (!result.success) {
+    for (const log of result.logs) console.error(log)
+    process.exit(1)
+  }
 
   // Smoke test: only run if binary is for current platform
   if (item.os === process.platform && item.arch === process.arch && !item.abi) {

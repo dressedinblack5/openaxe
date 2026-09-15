@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Option } from "effect"
+import { Cause, Context, Effect, Layer, Option } from "effect"
 import { LayerNode } from "@opencode-ai/core/effect/layer-node"
 import { Config } from "@/config/config"
 import { ConfigPermissionV1 } from "@opencode-ai/core/v1/config/permission"
@@ -8,16 +8,17 @@ import { claudeRuntimeExtension } from "./claude/index.js"
 import { RuntimeDuplicateError, RuntimeInvalidDefinitionError, RuntimeNotFoundError, RuntimePermissionDeniedError } from "./errors.js"
 import { translateRuntimeStream } from "./event-translator.js"
 
-function isRuntimeAllowed(permission: ConfigPermissionV1.Info | undefined): boolean {
+function isRuntimeAllowed(permission: ConfigPermissionV1.Info | undefined, runtimeId: string): boolean {
   const rule = permission?.runtime
   if (rule === undefined) return false
   if (typeof rule === "string") return rule === "allow"
-  // object form: { "*": "allow", "pattern": "deny", ... } — allow if wildcard allow or any allow
+  // object form: { "*": "allow", "<id>": "allow", ... } — deny-by-default.
+  // A specific entry for this runtime wins; otherwise the "*" wildcard applies.
   if (typeof rule === "object" && rule !== null) {
     const rec = rule as Record<string, string>
-    if (rec["*"] === "allow") return true
-    // if any pattern explicitly allow, treat as allowed (deny-by-default needs explicit allow)
-    return Object.values(rec).some((v) => v === "allow")
+    const specific = rec[runtimeId]
+    if (specific !== undefined) return specific === "allow"
+    return rec["*"] === "allow"
   }
   return false
 }
@@ -51,6 +52,16 @@ function validateDefinition(def: RuntimeDefinition): Option.Option<RuntimeInvali
   return Option.none()
 }
 
+/** One-line cause summary for warnings — keeps the failure reason grep-able in logs. */
+export function causeText(cause: Cause.Cause<unknown>): string {
+  try {
+    const squashed = Cause.squash(cause)
+    return squashed instanceof Error ? squashed.message : String(squashed)
+  } catch {
+    return String(cause)
+  }
+}
+
 function wrapDefinition(def: RuntimeDefinition): RuntimeExtension {
   // ponytail: wrap Promise-based definitions into Effect Stream<LLMEvent>
   const adapter: RuntimeAdapter = {
@@ -59,14 +70,17 @@ function wrapDefinition(def: RuntimeDefinition): RuntimeExtension {
     models: def.models,
     checkAuth: () =>
       Effect.gen(function* () {
-        try {
-          const res: unknown = yield* Effect.promise(() => Promise.resolve(def.checkAuth()))
-          if (res === true || res === false || res === "unknown") return res as boolean | "unknown"
-          return "unknown" as const
-        } catch {
-          return "unknown" as const
-        }
-      }),
+        const res: unknown = yield* Effect.promise(() => Promise.resolve(def.checkAuth()))
+        if (res === true || res === false || res === "unknown") return res as boolean | "unknown"
+        yield* Effect.logWarning("runtime checkAuth returned unexpected value", { runtimeId: def.id, value: String(res) })
+        return "unknown" as const
+      }).pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning(`runtime checkAuth failed for "${def.id}": ${causeText(cause)}`, { runtimeId: def.id }).pipe(
+            Effect.as("unknown" as const),
+          ),
+        ),
+      ),
     stream: (input: RuntimeStreamInput) => {
       // host translates RuntimeEvent -> LLMEvent internally
       return translateRuntimeStream(def.stream(input))
@@ -98,7 +112,7 @@ registry.set(claudeRuntimeExtension.id, claudeRuntimeExtension)
         // Real deny-by-default: require explicit `permission.runtime = allow` in config. Internal Codex bypasses (registry.set, not this path).
         const cfgOpt = yield* Effect.serviceOption(Config.Service)
         const permission = Option.isSome(cfgOpt) ? (yield* cfgOpt.value.get().pipe(Effect.map((c) => c.permission))) : undefined
-        if (!isRuntimeAllowed(permission)) {
+        if (!isRuntimeAllowed(permission, def.id)) {
           return yield* new RuntimePermissionDeniedError({ message: `Runtime "${def.id}" denied: add "permission": { "runtime": "allow" } to config`, runtimeId: def.id })
         }
         if (registry.has(def.id)) {

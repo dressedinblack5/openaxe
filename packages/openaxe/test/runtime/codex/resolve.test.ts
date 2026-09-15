@@ -60,7 +60,7 @@ describe("resolveCodexInstall", () => {
     }
   })
 
-  test("F: incomplete sandbox + complete PATH → PATH wins", async () => {
+  test("F: incomplete sandbox + unverifiable PATH → first incomplete (sandbox) fallback, never blind PATH trust", async () => {
     const res = await resolveCodexInstall(
       deps({
         versions: { [exe]: "0.153.0", codex: "0.153.0" },
@@ -71,9 +71,8 @@ describe("resolveCodexInstall", () => {
         ],
       }),
     )
-    expect(res?.executable).toBe("codex")
-    expect(res?.complete).toBe(true)
-    expect(res?.source).toBe("path")
+    expect(res?.executable).toBe(exe)
+    expect(res?.complete).toBe(false)
   })
 
   test("F2: complete sandbox still wins over PATH (order preserved)", async () => {
@@ -89,6 +88,55 @@ describe("resolveCodexInstall", () => {
     )
     expect(res?.executable).toBe(exe)
     expect(res?.complete).toBe(true)
+  })
+
+  test("bare PATH binary that cannot be resolved → incomplete, never complete:true", async () => {
+    const res = await resolveCodexInstall(
+      deps({ versions: { codex: "0.153.0" }, files: [], candidates: [{ executable: "codex", source: "path" }] }),
+    )
+    expect(res?.complete).toBe(false)
+    expect(res?.reason).toContain("Unverified companions")
+  })
+
+  test("PATH binary resolved via PATH lookup with companions → complete", async () => {
+    const pathExe = path.join(dir, process.platform === "win32" ? "codex.exe" : "codex")
+    const prevPath = process.env.PATH
+    process.env.PATH = dir
+    try {
+      const res = await resolveCodexInstall(
+        deps({
+          versions: { codex: "0.153.0" },
+          files: [pathExe, ...companions],
+          candidates: [{ executable: "codex", source: "path" }],
+        }),
+      )
+      expect(res?.executable).toBe("codex")
+      expect(res?.complete).toBe(true)
+      expect(res?.source).toBe("path")
+    } finally {
+      if (prevPath === undefined) delete process.env.PATH
+      else process.env.PATH = prevPath
+    }
+  })
+
+  test("PATH binary resolved via PATH lookup but missing companion → incomplete", async () => {
+    const pathExe = path.join(dir, process.platform === "win32" ? "codex.exe" : "codex")
+    const prevPath = process.env.PATH
+    process.env.PATH = dir
+    try {
+      const res = await resolveCodexInstall(
+        deps({
+          versions: { codex: "0.153.0" },
+          files: [pathExe],
+          candidates: [{ executable: "codex", source: "path" }],
+        }),
+      )
+      expect(res?.complete).toBe(false)
+      expect(res?.reason).toBe(`Missing ${requiredCompanions()[0]}`)
+    } finally {
+      if (prevPath === undefined) delete process.env.PATH
+      else process.env.PATH = prevPath
+    }
   })
 
   test("candidate order: env → managed → path → sandbox fallback", () => {

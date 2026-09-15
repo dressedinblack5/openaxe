@@ -141,13 +141,21 @@ export async function resolve(
 
 // Import the resolved module only after all earlier validation has succeeded.
 export async function load(row: Resolved): Promise<{ ok: true; value: Loaded } | { ok: false; error: unknown }> {
+  if (!row.entry || typeof row.entry !== "string") {
+    return { ok: false, error: new Error(`Plugin ${row.spec} has invalid entrypoint: ${String(row.entry)}`) }
+  }
   let mod
   try {
     mod = await import(row.entry)
   } catch (error) {
+    const msg = errorMessage(error)
+    if (msg.includes("path must be a string") || msg.includes("file descriptor")) {
+      return { ok: false, error: new Error(`Plugin ${row.spec} entrypoint is not a valid path: ${row.entry}`) }
+    }
     return { ok: false, error }
   }
   if (!mod) return { ok: false, error: new Error(`Plugin ${row.spec} module is empty`) }
+  if (!mod.default) return { ok: false, error: new Error(`Plugin ${row.spec} does not export a default plugin (expected default export with server() or tui())`) }
   return { ok: true, value: { ...row, mod } }
 }
 

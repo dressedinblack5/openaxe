@@ -1909,11 +1909,12 @@ export const layer = Layer.effect(
       const provider = s.providers[providerID]
       if (!provider) {
         const catalogProvider = s.catalog[providerID]
-        const suggestions = catalogProvider
+        const raw = catalogProvider
           ? modelSuggestions(catalogProvider, modelID, runtimeFlags.enableExperimentalModels)
           : fuzzysort
               .go(providerID, Object.keys({ ...s.catalog, ...s.providers }), { limit: 3, threshold: -10000 })
               .map((m) => m.target)
+        const suggestions = raw.filter((s) => s !== modelID)
         return yield* new ModelNotFoundError({ providerID, modelID, suggestions })
       }
 
@@ -1924,9 +1925,10 @@ export const layer = Layer.effect(
       const info = provider.models[modelID]
       if (!info) {
         const current = modelSuggestions(provider, modelID, runtimeFlags.enableExperimentalModels)
-        const suggestions = current.length
+        const raw = current.length
           ? current
           : modelSuggestions(s.catalog[providerID], modelID, runtimeFlags.enableExperimentalModels)
+        const suggestions = raw.filter((s) => s !== modelID)
         return yield* new ModelNotFoundError({ providerID, modelID, suggestions })
       }
       return info
