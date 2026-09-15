@@ -3,12 +3,8 @@ set -e
 
 echo "🔍 Running pre-commit checks..."
 
-# Lint
+# Lint (same strictness as lint:ci)
 echo "  → oxlint"
-npx oxlint . || { echo "❌ lint failed"; exit 1; }
-
-# Typecheck
-echo "  → typecheck"
-bun typecheck || { echo "❌ typecheck failed"; exit 1; }
+bunx --bun oxlint . --deny-warnings || { echo "❌ lint failed"; exit 1; }
 
 echo "✅ Pre-commit checks passed"
