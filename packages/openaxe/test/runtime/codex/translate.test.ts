@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { translateCodexFrame } from "@/runtime/codex/translate"
+import { createCodexTranslator, translateCodexFrame } from "@/runtime/codex/translate"
 
 describe("translateCodexFrame", () => {
   test("agent_message with text content emits text events", () => {
@@ -115,5 +115,21 @@ describe("translateCodexFrame", () => {
       item: { type: "agent_message", content: [{ type: "text", text: "hi from item" }] },
     } as unknown as Record<string, unknown>)!
     expect(events.map((e) => e.type)).toEqual(["text-start", "text-delta", "text-end"])
+  })
+
+  test("two interleaved translators keep separate counters", () => {
+    const a = createCodexTranslator()
+    const b = createCodexTranslator()
+    const frame = { type: "agent_message", payload: { message: { content: "hi" } } }
+    const ea = a.translate(frame)!
+    const eb = b.translate(frame)!
+    // Isolated counters: both streams start at codex-text-0 (a shared global
+    // counter would hand B codex-text-1).
+    expect((ea[0] as { id: string }).id).toBe("codex-text-0")
+    expect((eb[0] as { id: string }).id).toBe("codex-text-0")
+    const ta = a.translate({ type: "tool_call", payload: { name: "read", arguments: "{}" } })!
+    const tb = b.translate({ type: "tool_call", payload: { name: "read", arguments: "{}" } })!
+    expect((ta[0] as { id: string }).id).toBe("codex-tool-0")
+    expect((tb[0] as { id: string }).id).toBe("codex-tool-0")
   })
 })

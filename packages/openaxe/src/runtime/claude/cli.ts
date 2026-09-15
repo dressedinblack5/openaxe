@@ -17,6 +17,12 @@ export interface ClaudeExecOptions {
   readonly cwd: string
   readonly model?: string
   readonly prompt: string
+  /**
+   * Staged image paths. Verified against `claude --help`: print/stream-json
+   * mode offers no image input, so a non-empty list emits a providerError
+   * without spawning rather than silently dropping the attachments.
+   */
+  readonly images?: ReadonlyArray<string>
   readonly signal?: AbortSignal
   readonly spawner?: (cmd: string[], opts: Parameters<typeof spawn>[1]) => Child
   /**
@@ -70,10 +76,23 @@ function spawnWithCandidates(
       lastErr = err
     }
   }
-  return { spawnError: (lastErr as Error) ?? new Error("claude: not found") } as unknown as Child
+  return spawnFailed(lastErr ?? new Error("claude: not found"))
+}
+
+function spawnFailed(err: unknown): Child {
+  Effect.runSync(Effect.logError("claude spawn failed", { error: err }))
+  return { spawnError: err as Error } as unknown as Child
 }
 
 export function claudeExec(options: ClaudeExecOptions): Stream<LLMEvent, never> {
+  if ((options.images?.length ?? 0) > 0) {
+    return make(
+      LLMEvent.providerError({
+        message: `Images are not supported on the Claude runtime (claude --print offers no image input); ${options.images!.length} image attachment(s) were not sent.`,
+        retryable: false,
+      }),
+    )
+  }
   return scoped(
     unwrap(
       Effect.gen(function* () {
@@ -85,13 +104,13 @@ export function claudeExec(options: ClaudeExecOptions): Stream<LLMEvent, never> 
               try {
                 return options.spawner(["claude", ...args], opts)
               } catch (err) {
-                return { spawnError: err as Error } as unknown as Child
+                return spawnFailed(err)
               }
             }
             try {
               return spawnWithCandidates(args, opts, spawn)
             } catch (err) {
-              return { spawnError: err as Error } as unknown as Child
+              return spawnFailed(err)
             }
           }),
           (child) => Effect.promise(() => stop(child)),
@@ -121,21 +140,28 @@ export function claudeExec(options: ClaudeExecOptions): Stream<LLMEvent, never> 
 }
 
 function spawnErrorMessage(child: Child): string {
-  const placeholder = child as unknown as { spawnError?: Error }
-  return placeholder.spawnError?.message ?? "claude: process failed to start (is the Claude CLI installed?)"
+  const placeholder = child as unknown as { spawnError?: NodeJS.ErrnoException }
+  const err = placeholder.spawnError
+  if (!err) return "claude: process failed to start (is the Claude CLI installed?)"
+  const suffix = [err.code, err.errno].filter((v) => v !== undefined).map(String).join(" ")
+  return suffix ? `${err.message} (${suffix})` : err.message
 }
 
 function terminalEvents(child: Child, stderrChunks: string[], signal?: AbortSignal): Stream<LLMEvent, never> {
   return scoped(
     unwrap(
       Effect.gen(function* () {
+        // Capture cancellation before waiting on exit: an abort that lands
+        // after the child already exited cleanly still reports `stop`.
+        // Match Codex: finish on 0, providerError on non-zero, other on abort.
+        if (signal?.aborted) {
+          return make(LLMEvent.finish({ reason: "other" }))
+        }
         const code = yield* Effect.promise(() => child.exited.catch(() => 1))
         const stderr = stderrChunks.join("").trim()
         // If we already emitted a providerError from a result frame, still emit finish?
-        // Match Codex: finish on 0, providerError on non-zero, unknown on abort.
-        const event: LLMEvent = signal?.aborted
-          ? LLMEvent.finish({ reason: "unknown" })
-          : code === 0
+        const event: LLMEvent =
+          code === 0
             ? (() => {
                 // Close any open partial text before finishing
                 // translate module tracks partial — emit close via side-effect frame?

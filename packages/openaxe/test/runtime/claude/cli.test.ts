@@ -69,7 +69,7 @@ describe("claudeExec", () => {
     expect(events.some((e) => LLMEvent.is.providerError(e))).toBe(true)
   })
 
-  test("cancellation emits finish unknown", async () => {
+  test("cancellation emits finish other", async () => {
     _resetClaudeTranslateState()
     const ac = new AbortController()
     ac.abort()
@@ -79,8 +79,45 @@ describe("claudeExec", () => {
     const stream = claudeExec({ cwd: ".", prompt: "hi", signal: ac.signal, spawner: () => child })
     const events = await collect(stream)
     const fin = events.find((e) => LLMEvent.is.finish(e)) as any
-    expect(fin?.reason).toBe("unknown")
+    expect(fin?.reason).toBe("other")
     expect(killed).toBe(1)
+  })
+
+  test("abort after clean exit still reports stop", async () => {
+    _resetClaudeTranslateState()
+    const ac = new AbortController()
+    let resolveExit!: (code: number) => void
+    const exited = new Promise<number>((r) => (resolveExit = r))
+    const stdout = new Readable({ read() {} })
+    const child = { ...fakeChild([], 0), stdout, exited }
+    const stream = claudeExec({ cwd: ".", prompt: "hi", signal: ac.signal, spawner: () => child })
+    const pending = collect(stream)
+    stdout.push('{"type":"assistant","message":{"content":[{"type":"text","text":"hi"}]}}\n')
+    stdout.push(null)
+    // stdout EOF is consumed before terminalEvents waits on exit — the abort
+    // below lands while the exit is still pending, i.e. after a clean exit.
+    await new Promise((r) => setTimeout(r, 20))
+    ac.abort()
+    resolveExit(0)
+    const events = await pending
+    const fin = events.find((e) => LLMEvent.is.finish(e)) as any
+    expect(fin?.reason).toBe("stop")
+  })
+
+  test("spawn failure includes code/errno in message", async () => {
+    _resetClaudeTranslateState()
+    const err = Object.assign(new Error("spawn claude failed"), { code: "ENOENT", errno: -2 })
+    const stream = claudeExec({
+      cwd: ".",
+      prompt: "hi",
+      spawner: () => {
+        throw err
+      },
+    })
+    const events = await collect(stream)
+    const pe = events.find((e) => LLMEvent.is.providerError(e)) as any
+    expect(pe?.message).toContain("ENOENT")
+    expect(pe?.message).toContain("-2")
   })
 
   test("no double-kill: scope release cleans up once (no hang)", async () => {
@@ -149,5 +186,23 @@ describe("claudeExec", () => {
     })
     await collect(stream)
     expect(seen).toBe("ses-abc-123")
+  })
+
+  test("images emit providerError without spawning (CLI has no image input)", async () => {
+    _resetClaudeTranslateState()
+    let spawned = false
+    const stream = claudeExec({
+      cwd: ".",
+      prompt: "hi",
+      images: ["/tmp/staged-image.png"],
+      spawner: () => {
+        spawned = true
+        return fakeChild([], 0)
+      },
+    })
+    const events = await collect(stream)
+    expect(spawned).toBe(false)
+    const err = events.find((e) => LLMEvent.is.providerError(e)) as unknown as { message?: string } | undefined
+    expect(err?.message).toMatch(/not supported on the Claude runtime/)
   })
 })

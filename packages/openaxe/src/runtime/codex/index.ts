@@ -7,14 +7,12 @@
  *   output into `LLMEvent` via `./cli`.
  */
 import { Effect, Stream } from "effect"
-import path from "node:path"
-import { tmpdir } from "node:os"
-import { fileURLToPath } from "node:url"
 import { LLMEvent } from "@opencode-ai/llm"
 import type { AuthStatus, ResolvedInstall, RuntimeAdapter, RuntimeExtension, RuntimeStreamInput } from "../types"
 import { codexBinaryCandidates } from "./binary"
 import { codexManager } from "../manager"
 import { codexExec } from "./cli"
+import { stageImages } from "../images"
 
 export const CODEX_MODELS = [
   "gpt-5.6-sol",
@@ -57,8 +55,118 @@ function modelFromInput(model: string): string | undefined {
 }
 
 // ponytail: in-memory session->thread map. Lost on restart (next prompt starts
-// fresh), stale ids self-heal via not-found eviction below.
+// fresh). RuntimeAdapter has no session-end hook, so the cap below with
+// oldest-eviction is the only bound (no delete-cleanup to wire).
+const MAX_THREADS = 100
 const threadBySession = new Map<string, string>()
+
+function rememberThread(sessionId: string, id: string): void {
+  threadBySession.delete(sessionId)
+  while (threadBySession.size >= MAX_THREADS) {
+    const oldest = threadBySession.keys().next()
+    if (oldest.done) break
+    threadBySession.delete(oldest.value)
+  }
+  threadBySession.set(sessionId, id)
+}
+
+// ponytail: promise-chain gate per session — two concurrent streams for one
+// sessionId must not read the same resume id before either updates it.
+const sessionTurns = new Map<string, Promise<void>>()
+
+async function withSessionTurn<T>(sessionId: string | undefined, fn: () => Promise<T>): Promise<T> {
+  if (!sessionId) return fn()
+  const previous = sessionTurns.get(sessionId)
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const entry = (previous ?? Promise.resolve()).catch(() => {}).then(() => gate)
+  sessionTurns.set(sessionId, entry)
+  try {
+    await (previous ?? Promise.resolve()).catch(() => {})
+    return await fn()
+  } finally {
+    release()
+    if (sessionTurns.get(sessionId) === entry) sessionTurns.delete(sessionId)
+  }
+}
+
+function describeAttachment(attachment: RuntimeStreamInput["attachments"][number]): string {
+  return attachment.filename ? `${attachment.filename} (${attachment.mime})` : attachment.mime
+}
+
+async function collectAttempt(
+  input: RuntimeStreamInput,
+  executable: string,
+  images: string[],
+  threadId: string | undefined,
+): Promise<{ events: LLMEvent[]; sawThread: boolean }> {
+  const sessionId = input.sessionId
+  let sawThread = false
+  const chunk = await Effect.runPromise(
+    Effect.scoped(
+      Stream.runCollect(
+        codexExec({
+          cwd: input.cwd,
+          model: modelFromInput(input.model),
+          prompt: input.prompt,
+          images,
+          signal: input.signal,
+          executable,
+          ...(threadId ? { threadId } : {}),
+          ...(sessionId
+            ? {
+                onThreadId: (id: string) => {
+                  sawThread = true
+                  rememberThread(sessionId, id)
+                },
+              }
+            : {}),
+        }),
+      ),
+    ),
+  )
+  return { events: [...chunk], sawThread }
+}
+
+/**
+ * A resume attempt failed when the CLI errored before establishing a thread
+ * (no `thread.started`, no content) — any startup providerError counts, not
+ * just "not found" wording, since a stale id can be rejected many ways.
+ */
+function isResumeRejected(events: ReadonlyArray<LLMEvent>, sawThread: boolean): boolean {
+  if (sawThread) return false
+  if (!events.some((event) => LLMEvent.is.providerError(event))) return false
+  return !events.some((event) => !LLMEvent.is.providerError(event) && !LLMEvent.is.finish(event))
+}
+
+function firstErrorMessage(events: ReadonlyArray<LLMEvent>): string {
+  for (const event of events) {
+    if (LLMEvent.is.providerError(event)) {
+      const message = (event as unknown as { message?: unknown }).message
+      if (typeof message === "string" && message) return message
+    }
+  }
+  return "unknown error"
+}
+
+async function runWithResume(input: RuntimeStreamInput, executable: string, images: string[]): Promise<LLMEvent[]> {
+  const sessionId = input.sessionId
+  const attempted = sessionId ? threadBySession.get(sessionId) : undefined
+  const first = await collectAttempt(input, executable, images, attempted)
+  if (!sessionId || !attempted || !isResumeRejected(first.events, first.sawThread)) return first.events
+  threadBySession.delete(sessionId)
+  const reason = firstErrorMessage(first.events)
+  const fresh = await collectAttempt(input, executable, images, undefined)
+  return [
+    LLMEvent.providerError({
+      message: `Previous Codex thread ${attempted} unavailable (${reason}); started a new thread`,
+      retryable: false,
+    }),
+    ...fresh.events,
+  ]
+}
 
 function stream(input: RuntimeStreamInput) {
   return Stream.unwrap(
@@ -68,64 +176,19 @@ function stream(input: RuntimeStreamInput) {
         return Stream.make(LLMEvent.providerError({ message: "Codex CLI not found. Install: https://github.com/openai/codex", retryable: false }))
       }
       const staged = yield* Effect.promise(() => stageImages(input.attachments))
-      const sessionId = input.sessionId
-      const threadId = sessionId ? threadBySession.get(sessionId) : undefined
-      return codexExec({
-        cwd: input.cwd,
-        model: modelFromInput(input.model),
-        prompt: input.prompt,
-        images: staged.paths,
-        signal: input.signal,
-        executable: install.executable,
-        ...(threadId ? { threadId } : {}),
-        ...(sessionId
-          ? {
-              onThreadId: (id: string) => {
-                threadBySession.set(sessionId, id)
-              },
-            }
-          : {}),
-      }).pipe(
-        Stream.tap((event) => {
-          if (sessionId && LLMEvent.is.providerError(event)) {
-            const message = (event as unknown as { message?: unknown }).message
-            if (typeof message === "string" && /not found|not loaded|no rollout/i.test(message)) {
-              return Effect.sync(() => {
-                threadBySession.delete(sessionId)
-              })
-            }
-          }
-          return Effect.void
-        }),
-        Stream.ensuring(Effect.promise(() => Promise.all(staged.created.map((file) => Bun.file(file).delete().catch(() => undefined))))),
+      if (staged.skipped > 0) {
+        const dropped = (input.attachments ?? []).filter((a) => !a.mime.startsWith("image/")).map(describeAttachment)
+        yield* Effect.logWarning(
+          `codex: skipped ${staged.skipped} non-image attachment(s): ${dropped.join(", ") || "unidentified"}`,
+        )
+      }
+      const cleanup = Effect.promise(() =>
+        Promise.all(staged.created.map((file) => Bun.file(file).delete().catch(() => undefined))),
       )
+      const events = yield* Effect.promise(() => withSessionTurn(input.sessionId, () => runWithResume(input, install.executable, staged.paths)))
+      return Stream.fromIterable(events).pipe(Stream.ensuring(cleanup))
     }),
   )
-}
-
-async function stageImages(attachments: RuntimeStreamInput["attachments"]) {
-  const paths: string[] = []
-  const created: string[] = []
-  for (const attachment of attachments) {
-    if (!attachment.mime.startsWith("image/")) continue
-    if (attachment.data instanceof URL && attachment.data.protocol === "file:") {
-      paths.push(fileURLToPath(attachment.data))
-      continue
-    }
-    const extension = path.extname(attachment.filename ?? "") || `.${attachment.mime.slice("image/".length)}`
-    const file = path.join(tmpdir(), `openaxe-codex-${crypto.randomUUID()}${extension}`)
-    if (attachment.data instanceof URL) continue
-    if (typeof attachment.data === "string" && attachment.data.startsWith("data:") && attachment.data.indexOf(",") === -1) continue
-    const data = typeof attachment.data === "string" && attachment.data.startsWith("data:")
-      ? Buffer.from(attachment.data.slice(attachment.data.indexOf(",") + 1), "base64")
-      : typeof attachment.data === "string"
-        ? Buffer.from(attachment.data, "base64")
-        : attachment.data
-    await Bun.write(file, data)
-    paths.push(file)
-    created.push(file)
-  }
-  return { paths, created }
 }
 
 export const codexRuntime: RuntimeAdapter = {

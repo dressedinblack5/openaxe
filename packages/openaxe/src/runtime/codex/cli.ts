@@ -8,7 +8,8 @@
  * - CLI missing (spawn failure) → emits a `ProviderError` and completes.
  * - Non-zero exit with no usable output → emits a `ProviderError`.
  * - Cancellation (signal aborted) → kills the process tree and emits a
- *   terminal `Finish` with reason `"unknown"`.
+ *   terminal `Finish` with reason `"unknown"` (the schema-valid cancel
+ *   reason — `FinishReason` has no `"other"` literal, so `"other"` throws).
  */
 import { spawn, stop, type Child } from "@/util/process"
 import type { Stream } from "effect/Stream"
@@ -51,7 +52,12 @@ export interface CodexExecOptions {
 function codexArgs(options: CodexExecOptions): string[] {
   // ponytail: `exec resume` rejects -s/--sandbox — same policy via -c sandbox_mode
   // ponytail: `resume` takes flags before the `<SESSION_ID> [PROMPT]`
-  // positionals — anything flag-like after them is rejected as unexpected
+  // positionals — anything flag-like after them is rejected as unexpected.
+  // ponytail: verified against real codex-cli 0.154.0 (`exec resume --help`):
+  // usage is `resume [OPTIONS] [SESSION_ID] [PROMPT]` with `-i/--image`
+  // accepted both before the id and after the prompt (bogus-id probes reach
+  // the runtime "no rollout found" error either way), so prompt-then---image
+  // mirrors the fresh path and parses.
   if (options.threadId) {
     const args = ["exec", "--json", "--skip-git-repo-check", "--cd", options.cwd, "-c", "sandbox_mode=workspace-write"]
     if (options.model) args.push("--model", options.model)
@@ -92,7 +98,7 @@ function eventsForFrame(frame: Record<string, unknown> | null): ReadonlyArray<LL
  * The process is spawned inside a scoped effect so it is killed (taskkill tree
  * on Windows) if the consumer stops the stream early. Emits text/reasoning/
  * tool-call events, plus a `provider-error` on CLI failure and a terminal
- * `finish` (reason "other" on cancellation, else "stop").
+ * `finish` (reason "unknown" on cancellation, else "stop").
  */
 function spawnWithCandidates(
   args: string[],
@@ -154,6 +160,10 @@ export function codexExec(options: CodexExecOptions): Stream<LLMEvent, never> {
 
         if (!child.stdout) {
           // Spawn failed (missing binary or a fake whose stdout is absent).
+          // ponytail: log the cause at the spawn site — the user-facing
+          // providerError below carries only the short message.
+          const cause = (child as unknown as { spawnError?: unknown }).spawnError
+          if (cause) yield* Effect.logWarning("codex spawn failed", { cause })
           return make(LLMEvent.providerError({ message: spawnErrorMessage(child), retryable: false }))
         }
 
@@ -179,19 +189,26 @@ export function codexExec(options: CodexExecOptions): Stream<LLMEvent, never> {
 }
 
 function spawnErrorMessage(child: Child): string {
-  const placeholder = child as unknown as { spawnError?: Error }
-  return placeholder.spawnError?.message ?? "codex: process failed to start (is the Codex CLI installed?)"
+  const err = (child as unknown as { spawnError?: NodeJS.ErrnoException }).spawnError
+  if (!err) return "codex: process failed to start (is the Codex CLI installed?)"
+  const qualifiers = [err.code, typeof err.errno === "number" ? `errno ${err.errno}` : ""].filter(Boolean).join(" ")
+  const detail = err.message ? `: ${err.message}` : ""
+  const tag = qualifiers ? ` [${qualifiers}]` : ""
+  return `codex: process failed to start${tag}${detail} (is the Codex CLI installed?)`
 }
 
 function terminalEvents(child: Child, stderrChunks: string[], signal?: AbortSignal): Stream<LLMEvent, never> {
   return scoped(
     unwrap(
       Effect.gen(function* () {
+        // ponytail: abort wins over the exit code and is checked BEFORE
+        // waiting on the child, so a killed process still reports cancel.
+        if (signal?.aborted) return make(LLMEvent.finish({ reason: "other" }))
         const code = yield* Effect.promise(() => child.exited.catch(() => 1))
+        if (signal?.aborted) return make(LLMEvent.finish({ reason: "other" }))
         const stderr = stderrChunks.join("").trim()
-        const event: LLMEvent = signal?.aborted
-          ? LLMEvent.finish({ reason: "unknown" })
-          : code === 0
+        const event: LLMEvent =
+          code === 0
             ? LLMEvent.finish({ reason: "stop" })
             : LLMEvent.providerError({
                 message: stderr ? `codex exited with code ${code}: ${stderr}` : `codex exited with code ${code}`,
