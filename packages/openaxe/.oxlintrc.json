@@ -1,8 +1,10 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "extends": ["../../.oxlintrc.json"],
   "plugins": ["typescript", "unicorn", "oxc"],
   "categories": {
-    "correctness": "error"
+    "correctness": "error",
+    "suspicious": "off"
   },
   "rules": {
     "require-yield": "off",
@@ -10,7 +12,18 @@
     "no-unused-expressions": "warn",
     "no-unassigned-vars": "warn",
     "triple-slash-reference": "warn",
-    "no-unused-vars": "warn"
+    "no-unused-vars": "warn",
+    "no-explicit-any": "off",
+    "typescript/no-explicit-any": "off",
+    "typescript/no-base-to-string": "off",
+    "typescript/no-floating-promises": "off",
+    "typescript/no-misused-spread": "off",
+    "typescript/no-non-null-assertion": "off",
+    "typescript/no-unsafe-type-assertion": "off",
+    "typescript/no-unnecessary-type-assertion": "off",
+    "typescript/no-unnecessary-type-conversion": "off",
+    "typescript/no-unnecessary-type-arguments": "off",
+    "consistent-return": "off"
   },
   "env": {
     "builtin": true

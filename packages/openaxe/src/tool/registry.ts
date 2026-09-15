@@ -136,6 +136,7 @@ export const layer = Layer.effect(
     // returns fresh objects, the attached `available` lives on the manifest.
     const entries: BuiltinEntry[] = defs.map((def, i) => ({ def, available: manifest[i].available }))
 
+    const fs = yield* FSUtil.Service
     const state = yield* InstanceState.make<State>(
       Effect.fn("ToolRegistry.state")(function* (ctx) {
         const custom: Def[] = []
@@ -237,7 +238,9 @@ export const layer = Layer.effect(
           const prev = cache.dirs[dir]
           const subdirs: Record<string, DiscoveryCache.FileSignature | undefined> = {}
           for (const sub of DiscoveryCache.SCAN_SUBDIRS) {
-            subdirs[sub] = DiscoveryCache.statPath(path.join(dir, sub))
+            subdirs[sub] = yield* DiscoveryCache.statPath(path.join(dir, sub)).pipe(
+              Effect.provideService(FSUtil.Service, fs),
+            )
           }
           const covered = isCovered(prev, subdirs)
           let files: string[]
@@ -269,7 +272,7 @@ export const layer = Layer.effect(
           let dirty = !isCovered(prev, plan.subdirs)
 
           for (const match of plan.files) {
-            const sig = DiscoveryCache.statPath(match)
+            const sig = yield* DiscoveryCache.statPath(match).pipe(Effect.provideService(FSUtil.Service, fs))
             if (!sig) {
               // The file disappeared since the last scan — drop it.
               if (files[match]) {

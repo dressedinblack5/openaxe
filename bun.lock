@@ -52,7 +52,7 @@
       "devDependencies": {
         "@opencode-ai/script": "workspace:*",
         "@tsconfig/bun": "1.0.9",
-        "@types/bun": "1.3.13",
+        "@types/bun": "1.3.14",
         "@typescript/native-preview": "7.0.0-dev.20251207.1",
       },
     },
@@ -64,8 +64,8 @@
         "openaxe": "workspace:*",
       },
       "devDependencies": {
-        "@types/bun": "latest",
-        "typescript": "^5.6.0",
+        "@types/bun": "1.3.14",
+        "typescript": "5.8.2",
       },
     },
     "packages/core": {
@@ -145,7 +145,7 @@
         "@parcel/watcher-win32-arm64": "2.5.1",
         "@parcel/watcher-win32-x64": "2.5.1",
         "@tsconfig/bun": "1.0.9",
-        "@types/bun": "1.3.13",
+        "@types/bun": "1.3.14",
         "@types/cross-spawn": "6.0.6",
         "@types/node": "24.12.2",
         "@types/npmcli__arborist": "6.3.3",
@@ -164,7 +164,7 @@
       "devDependencies": {
         "@effect/sql-sqlite-bun": "4.0.0-beta.82",
         "@tsconfig/bun": "1.0.9",
-        "@types/bun": "1.3.13",
+        "@types/bun": "1.3.14",
         "@typescript/native-preview": "7.0.0-dev.20251207.1",
       },
     },
@@ -177,7 +177,7 @@
       },
       "devDependencies": {
         "@tsconfig/node22": "22.0.2",
-        "@types/bun": "1.3.13",
+        "@types/bun": "1.3.14",
         "@types/node": "24.12.2",
         "@typescript/native-preview": "7.0.0-dev.20251207.1",
         "effect": "4.0.0-beta.82",
@@ -202,7 +202,7 @@
         "@effect/platform-node": "4.0.0-beta.82",
         "@opencode-ai/http-recorder": "workspace:*",
         "@tsconfig/bun": "1.0.9",
-        "@types/bun": "1.3.13",
+        "@types/bun": "1.3.14",
         "@typescript/native-preview": "7.0.0-dev.20251207.1",
       },
     },
@@ -357,7 +357,7 @@
       },
       "devDependencies": {
         "@tsconfig/bun": "1.0.9",
-        "@types/bun": "1.3.13",
+        "@types/bun": "1.3.14",
         "@typescript/native-preview": "7.0.0-dev.20251207.1",
       },
     },
@@ -365,7 +365,7 @@
       "name": "@opencode-ai/script",
       "version": "1.22.0",
       "devDependencies": {
-        "@types/bun": "1.3.13",
+        "@types/bun": "1.3.14",
       },
     },
     "packages/sdk/js": {
@@ -390,7 +390,7 @@
       },
       "devDependencies": {
         "@tsconfig/bun": "1.0.9",
-        "@types/bun": "1.3.13",
+        "@types/bun": "1.3.14",
         "@typescript/native-preview": "7.0.0-dev.20251207.1",
       },
     },
@@ -406,9 +406,9 @@
         "effect": "4.0.0-beta.82",
       },
       "devDependencies": {
-        "@types/bun": "latest",
+        "@types/bun": "1.3.14",
         "@types/node": "24.12.2",
-        "typescript": "5.6.3",
+        "typescript": "5.8.2",
         "zod": "3.23.8",
         "zod-to-json-schema": "3.25.2",
       },
@@ -476,7 +476,7 @@
       "devDependencies": {
         "@tailwindcss/vite": "4.1.11",
         "@tsconfig/node22": "22.0.2",
-        "@types/bun": "1.3.13",
+        "@types/bun": "1.3.14",
         "@types/katex": "0.16.7",
         "@types/luxon": "3.7.1",
         "@typescript/native-preview": "7.0.0-dev.20251207.1",
@@ -554,7 +554,6 @@
     "hono": "4.10.7",
     "hono-openapi": "1.1.2",
     "luxon": "3.6.1",
-    "marked": "17.0.1",
     "marked-shiki": "1.2.1",
     "opentui-spinner": "0.0.7",
     "remend": "1.3.0",
@@ -562,7 +561,6 @@
     "shiki": "4.2.0",
     "solid-js": "1.9.10",
     "solid-list": "0.3.0",
-    "sst": "4.13.1",
     "tailwindcss": "4.1.11",
     "typescript": "5.8.2",
     "vite": "7.1.4",
@@ -3175,8 +3173,6 @@
     "@openauthjs/openauth/@standard-schema/spec": ["@standard-schema/spec@1.0.0-beta.3", "", {}, "sha512-0ifF3BjA1E8SY9C+nUew8RefNOIq0cDlYALPty4rhUm8Rrl6tCM8hBT4bhGhx7I7iXD0uAgt50lgo8dD73ACMw=="],
 
     "@openauthjs/openauth/jose": ["jose@5.9.6", "", {}, "sha512-AMlnetc9+CV9asI19zHmrgS/WYsWUwCn2R7RzlbJWD7F9eWYUTGyBmU9o6PxngtLGOiDGPRu+Uc4fhKzbpteZQ=="],
-
-    "@openaxe/tool/typescript": ["typescript@5.6.3", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-hjcS1mhfuyi4WW8IWtjP7brDrG2cuDZukyrYrSauoXGNgx0S7zceP07adYkJycEr56BOUTNPzbInooiN3fn1qw=="],
 
     "@opencode-ai/cli/@tsconfig/bun": ["@tsconfig/bun@1.0.9", "", {}, "sha512-4M0/Ivfwcpz325z6CwSifOBZYji3DFOEpY6zEUt0+Xi2qRhzwvmqQN9XAHJh3OVvRJuAqVTLU2abdCplvp6mwQ=="],
 

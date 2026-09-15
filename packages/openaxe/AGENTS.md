@@ -82,7 +82,7 @@ packages/openaxe/
 
 ```bash
 bun dev              # Start TUI dev server
-bun test             # Run tests (--timeout 60000)
+bun test             # Run tests (--timeout 30000)
 bun run typecheck    # TypeScript check via tsgo
 bun run build        # Build binary via script/build.ts
 ```

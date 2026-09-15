@@ -11,7 +11,7 @@
   "plugin": [
     "oh-my-openagent",
     "openaxe-plugin-selector",
-    "/home/dressedinblack/ponytail/.opencode/plugins/ponytail.mjs",
+    "ponytail",
     "@tarquinen/openaxe-dcp@latest",
     "ecc-universal"
   ],

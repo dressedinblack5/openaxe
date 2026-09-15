@@ -13,11 +13,50 @@ const dir = path.resolve(import.meta.dirname, "..")
 const binary = "lildax"
 process.chdir(dir)
 
-await rm("dist", { recursive: true, force: true })
-
 const singleFlag = process.argv.includes("--single")
 const baselineFlag = process.argv.includes("--baseline")
 const skipInstall = process.argv.includes("--skip-install")
+const cleanFlag = process.argv.includes("--clean")
+
+if (cleanFlag) await rm("dist", { recursive: true, force: true })
+
+// Incremental-build cache, same contract as packages/openaxe/script/build.ts:
+// skip up-to-date targets and lockfile-unchanged installs; `--clean` wipes.
+const buildInputs = ["package.json", "tsconfig.json", "script/build.ts", "script/generate.ts", "src"]
+const rootLockfile = path.resolve(dir, "../../bun.lock")
+const installStamp = path.resolve(dir, "node_modules/.cli-build-install-stamp")
+
+async function newestInputMtime(): Promise<number> {
+  let newest = 0
+  for (const input of buildInputs) {
+    const abs = path.resolve(dir, input)
+    if (!fs.existsSync(abs)) continue
+    if (fs.statSync(abs).isDirectory()) {
+      for await (const file of new Bun.Glob("**/*").scan({ cwd: abs, onlyFiles: true })) {
+        const mtime = fs.statSync(path.join(abs, file)).mtimeMs
+        if (mtime > newest) newest = mtime
+      }
+    } else {
+      const mtime = fs.statSync(abs).mtimeMs
+      if (mtime > newest) newest = mtime
+    }
+  }
+  if (fs.existsSync(rootLockfile)) {
+    const lockMtime = fs.statSync(rootLockfile).mtimeMs
+    if (lockMtime > newest) newest = lockMtime
+  }
+  return newest
+}
+
+async function nativeInstallsUpToDate(): Promise<boolean> {
+  try {
+    const stamp = (await Bun.file(installStamp).text()).trim()
+    return stamp === Bun.hash(await Bun.file(rootLockfile).text()).toString()
+  } catch {
+    return false
+  }
+}
+
 const sourcemapsFlag = process.argv.includes("--sourcemaps")
 const plugin = createSolidTransformPlugin()
 
@@ -110,7 +149,16 @@ function compileTarget(item: (typeof allTargets)[number]): Bun.Build.CompileTarg
   return item.avx2 === false ? `bun-linux-${arch}-baseline` : `bun-linux-${arch}`
 }
 
-if (!skipInstall) await $`bun install --os="*" --cpu="*" @opentui/core@${pkg.dependencies["@opentui/core"]}`
+if (!skipInstall && !(await nativeInstallsUpToDate())) {
+  await $`bun install --os="*" --cpu="*" @opentui/core@${pkg.dependencies["@opentui/core"]}`
+  try {
+    await Bun.write(installStamp, Bun.hash(await Bun.file(rootLockfile).text()).toString())
+  } catch {
+    // best-effort: a missing stamp just means installs run next time
+  }
+}
+
+const inputMtime = await newestInputMtime()
 
 const localParserWorker = path.resolve(dir, "node_modules/@opentui/core/parser.worker.js")
 const rootParserWorker = path.resolve(dir, "../../node_modules/@opentui/core/parser.worker.js")
@@ -127,6 +175,13 @@ for (const item of targets) {
     .filter(Boolean)
     .join("-")
   const name = target.replace(binary, "cli")
+  if (!cleanFlag && fs.existsSync(`./dist/${name}/bin/${binary}`)) {
+    const outMtime = fs.statSync(`./dist/${name}/bin/${binary}`).mtimeMs
+    if (outMtime > inputMtime) {
+      console.log(`skipping ${name} (up-to-date)`)
+      continue
+    }
+  }
   console.log(`building ${name}`)
   const result = await Bun.build({
     entrypoints: ["./src/index.ts", parserWorker],
