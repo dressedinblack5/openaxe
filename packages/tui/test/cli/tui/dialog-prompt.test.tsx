@@ -1,5 +1,5 @@
 /** @jsxImportSource @opentui/solid */
-import { TextareaRenderable } from "@opentui/core"
+import { Renderable, TextareaRenderable } from "@opentui/core"
 import { createDefaultOpenTuiKeymap } from "@opentui/keymap/opentui"
 import { testRender, useRenderer } from "@opentui/solid"
 import { expect, test } from "bun:test"
@@ -81,15 +81,15 @@ async function mountPrompt(input: {
        >
          <OpencodeKeymapProvider keymap={keymap}>
            <TuiConfigProvider config={resolvedConfig}>
-             <KVProvider>
-               <ThemeProvider mode="dark">
-                 <ToastProvider>
-                   <DialogProvider>
-                     <Prompt />
-                   </DialogProvider>
-                 </ToastProvider>
-               </ThemeProvider>
-             </KVProvider>
+              <KVProvider>
+                <ToastProvider>
+                  <ThemeProvider mode="dark">
+                    <DialogProvider>
+                      <Prompt />
+                    </DialogProvider>
+                  </ThemeProvider>
+                </ToastProvider>
+              </KVProvider>
            </TuiConfigProvider>
          </OpencodeKeymapProvider>
        </TestTuiContexts>
@@ -204,9 +204,31 @@ test("dialog closes on Escape with text selection", async () => {
      const textarea = prompt.app.renderer.currentFocusedEditor
      if (!(textarea instanceof TextareaRenderable)) throw new Error("expected focused dialog textarea")
 
-    prompt.app.renderer.startSelection(textarea, 0, 0)
-    prompt.app.renderer.updateSelection(textarea, 1, 0, { finishDragging: true })
-    expect(prompt.app.renderer.getSelection()?.getSelectedText()).toBeTruthy()
+    // Pump frames so layout runs: without it hitTest maps every cell to 0
+    // and coordinate selection cannot touch the textarea.
+    await prompt.app.flush()
+    await prompt.app.waitForVisualIdle({ maxFrames: 30 }).catch(() => {})
+
+    let textareaId: number | undefined
+    for (const [id, renderable] of Renderable.renderablesByNumber) {
+      if (renderable === textarea) {
+        textareaId = id
+        break
+      }
+    }
+    const cells: { x: number; y: number }[] = []
+    for (let y = 0; y < prompt.app.renderer.height; y++) {
+      for (let x = 0; x < prompt.app.renderer.width; x++) {
+        if (prompt.app.renderer.hitTest(x, y) === textareaId) cells.push({ x, y })
+      }
+    }
+    const start = cells[0]
+    const end = cells[Math.min(3, cells.length - 1)]
+    if (!start || !end) throw new Error("expected dialog textarea to occupy viewport cells")
+
+    prompt.app.renderer.startSelection(textarea, start.x, start.y)
+      prompt.app.renderer.updateSelection(textarea, end.x, end.y, { finishDragging: true })
+      expect(prompt.app.renderer.getSelection()?.getSelectedText()).toBeTruthy()
 
     prompt.app.mockInput.pressEscape()
 

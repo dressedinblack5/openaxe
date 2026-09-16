@@ -187,6 +187,7 @@ function handleKey(input: {
     input.event.preventDefault()
     input.setQuery("")
     input.field()?.setText("")
+    return
   }
 }
 

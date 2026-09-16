@@ -165,6 +165,10 @@ export function RunQuestionBody(props: {
   }
 
   useKeyboard((event) => {
+    if (event.defaultPrevented) {
+      return
+    }
+
     const cur = state()
     if (cur.submitting) {
       event.preventDefault()
@@ -217,7 +221,7 @@ export function RunQuestionBody(props: {
     const total = questionTotal(props.request, cur)
     const max = Math.min(total, 9)
     const digit = Number(event.name)
-    if (!Number.isNaN(digit) && digit >= 1 && digit <= max) {
+    if (!cur.editing && !Number.isNaN(digit) && digit >= 1 && digit <= max) {
       choose(digit - 1)
       event.preventDefault()
       return

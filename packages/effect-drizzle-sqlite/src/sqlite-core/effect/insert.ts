@@ -1,4 +1,3 @@
-/* oxlint-disable */
 import type { Effect } from "effect/Effect"
 import { applyEffectWrapper, type QueryEffectHKTBase } from "drizzle-orm/effect-core/query-effect"
 import { entityKind, is } from "drizzle-orm/entity"

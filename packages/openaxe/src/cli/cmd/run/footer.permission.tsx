@@ -116,6 +116,14 @@ export function RejectField(props: {
         props.onChange(area.plainText)
       }}
       onKeyDown={(event) => {
+        if (event.name === "return") {
+          event.preventDefault()
+          if (!props.disabled) {
+            props.onConfirm()
+          }
+          return
+        }
+
         if (event.name === "escape") {
           event.preventDefault()
           props.onCancel()
@@ -212,13 +220,17 @@ export function RunPermissionBody(props: {
   }
 
   useKeyboard((event) => {
+    if (event.defaultPrevented) {
+      return
+    }
+
     const cur = state()
     if (cur.stage === "reject") {
       return
     }
 
     if (cur.submitting) {
-      if (["left", "right", "h", "l", "tab", "return", "escape"].includes(event.name)) {
+      if (["left", "right", "up", "down", "h", "j", "k", "l", "tab", "return", "escape"].includes(event.name)) {
         event.preventDefault()
       }
       return

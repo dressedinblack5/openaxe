@@ -1,4 +1,3 @@
-/* oxlint-disable */
 import { fn, provide } from "effect/Effect"
 import { merge } from "effect/Layer"
 import { SqlClient } from "effect/unstable/sql/SqlClient"

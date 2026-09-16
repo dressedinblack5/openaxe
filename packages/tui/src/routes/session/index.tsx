@@ -313,13 +313,8 @@ export function Session() {
       editor.reconnect(result.data.directory)
       await sync.session.sync(sessionID)
       if (route.sessionID === sessionID && scroll) scroll.scrollBy(100_000)
-      if (route.sessionID === sessionID && dialog.stack.length === 0 && renderer.currentFocusedEditor === null) {
-        setTimeout(() => {
-          if (dialog.stack.length !== 0) return
-          if (route.sessionID !== sessionID) return
-          promptRef.current?.focus()
-        }, 1)
-      }
+      // Prompt focus after dialog close / window focus is owned by app.tsx;
+      // Prompt onMount covers the fresh-mount path, so no focus here.
     })().catch((error) => {
       if (route.sessionID !== sessionID) return
       toast.show({
@@ -1075,7 +1070,7 @@ export function Session() {
       value: "session.background",
       category: "Session",
       hidden: true,
-      enabled: foregroundTasks().length > 0,
+    enabled: () => foregroundTasks().length > 0 && renderer.currentFocusedEditor === null,
       run: () => {
         void sdk.client.experimental.session.background({
           sessionID: route.sessionID,

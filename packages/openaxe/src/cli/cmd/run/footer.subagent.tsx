@@ -90,6 +90,10 @@ export function RunFooterSubagentBody(props: {
   let scroll: ScrollBoxRenderable | undefined
 
   useKeyboard((event) => {
+    if (event.defaultPrevented) {
+      return
+    }
+
     if (!props.active()) {
       return
     }
