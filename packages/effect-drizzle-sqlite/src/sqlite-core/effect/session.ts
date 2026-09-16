@@ -1,4 +1,3 @@
-/* oxlint-disable */
 import { fail } from "effect/Cause"
 import { Effect } from "effect"
 import type { SqlError } from "effect/unstable/sql/SqlError"

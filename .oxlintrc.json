@@ -38,7 +38,8 @@
     "**/*.d.ts",
     "**/sdk.gen.ts",
     "**/v2/gen",
-    "**/src/gen/**"
+    "**/src/gen/**",
+    "**/effect-drizzle-sqlite/src/**"
   ],
   "overrides": [
     {

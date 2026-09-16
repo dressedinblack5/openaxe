@@ -1,4 +1,3 @@
-/* oxlint-disable */
 import { add, getOption } from "effect/Context"
 import { Effect } from "effect"
 import { fail, isSuccess } from "effect/Exit"

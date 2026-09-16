@@ -8,18 +8,10 @@
       "dependsOn": [],
       "outputs": ["dist/**"]
     },
-    "openaxe#test": {
+    "test": {
       "dependsOn": ["^build"],
       "outputs": [],
       "passThroughEnv": ["*"]
-    },
-    "@opencode-ai/core#test": {
-      "dependsOn": ["^build"],
-      "outputs": []
-    },
-    "@opencode-ai/ui#test": {
-      "dependsOn": ["^build"],
-      "outputs": []
     }
   }
 }
