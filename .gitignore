@@ -64,3 +64,4 @@ __pycache__/
 packages/core/.openaxe/
 packages/openaxe/bin/openaxe
 sst-env.d.ts
+packages/sdk/js/openapi.json
