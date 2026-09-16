@@ -994,7 +994,7 @@ export function createPromptState(input: PromptInput): PromptState {
 
   useBindings(() => ({
     mode: OPENCODE_BASE_MODE,
-    enabled: input.prompt() && input.state().phase === "running",
+    enabled: input.prompt() && input.state().phase === "running" && !visible() && baseBindingsEnabled(),
     commands: [
       {
         name: "session.interrupt",
@@ -1156,6 +1156,7 @@ export function createPromptState(input: PromptInput): PromptState {
 
   const onKeyDown = (event: KeyEvent) => {
     if (input.state().phase === "idle" && event.name.toLowerCase() === "escape") {
+      event.preventDefault()
       input.onInputClear()
     }
   }

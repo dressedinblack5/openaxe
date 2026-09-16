@@ -82,20 +82,28 @@ function init() {
   })
 
   let focus: Renderable | null
+  function inTree(item: Renderable, target: Renderable): boolean {
+    for (const child of item.getChildren()) {
+      if (child === target) return true
+      if (inTree(child, target)) return true
+    }
+    return false
+  }
+  function firstFocusable(item: Renderable): Renderable | null {
+    for (const child of item.getChildren()) {
+      if (!child.isDestroyed && child.focusable) return child
+      const found = firstFocusable(child)
+      if (found) return found
+    }
+    return null
+  }
   function refocus() {
-    setTimeout(() => {
-      if (!focus) return
-      if (focus.isDestroyed) return
-      function find(item: Renderable) {
-        for (const child of item.getChildren()) {
-          if (child === focus) return true
-          if (find(child)) return true
-        }
-        return false
-      }
-      if (!find(renderer.root)) return
+    if (focus && !focus.isDestroyed && inTree(renderer.root, focus)) {
       focus.focus()
-    }, 1)
+      return
+    }
+    focus = null
+    firstFocusable(renderer.root)?.focus()
   }
 
   function close() {
