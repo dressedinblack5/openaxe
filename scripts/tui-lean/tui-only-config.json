@@ -12,8 +12,7 @@
     "oh-my-openagent",
     "openaxe-plugin-selector",
     "ponytail",
-    "@tarquinen/openaxe-dcp@latest",
-    "ecc-universal"
+    "@tarquinen/openaxe-dcp@latest"
   ],
   "references": {
     "effect": {
