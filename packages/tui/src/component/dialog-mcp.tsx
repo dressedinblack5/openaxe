@@ -1,6 +1,8 @@
-import { createMemo, createSignal } from "solid-js"
+import { createMemo, createSignal, onMount } from "solid-js"
+import { reconcile } from "solid-js/store"
 import { useLocal } from "../context/local"
 import { useSync } from "../context/sync"
+import { useProject } from "../context/project"
 
 import { DialogSelect, type DialogSelectRef, type DialogSelectOption } from "../ui/dialog-select"
 import { useTheme } from "../context/theme"
@@ -26,6 +28,20 @@ export function DialogMcp() {
   const toast = useToast()
   const [, setRef] = createSignal<DialogSelectRef<unknown>>()
   const [loading, setLoading] = createSignal<string | null>(null)
+  const project = useProject()
+
+  // The boot sync can settle on a pre-merge snapshot (e.g. only the static
+  // github server) when the poll loop breaks early. Refetch on open so the
+  // dialog always shows live server truth; failures keep the cached store.
+  onMount(() => {
+    const workspace = project.workspace.current()
+    void sdk.client.mcp
+      .status({ workspace })
+      .then((x) => {
+        if (x.data) sync.set("mcp", reconcile(x.data))
+      })
+      .catch(() => {})
+  })
 
   const options = createMemo(() => {
     // Track sync data and loading state to trigger re-render when they change

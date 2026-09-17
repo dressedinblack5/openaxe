@@ -17,6 +17,7 @@ import {
   ToolListChangedNotificationSchema,
 } from "@modelcontextprotocol/sdk/types.js"
 import { Config } from "@/config/config"
+import { Plugin } from "@/plugin"
 import { ConfigMCPV1 } from "@opencode-ai/core/v1/config/mcp"
 import { InstallationVersion } from "@opencode-ai/core/installation/version"
 import { withTimeout } from "@/util/timeout"
@@ -145,6 +146,10 @@ function getMcpServers(mcp: unknown): Record<string, McpEntry> {
   return mcp as Record<string, McpEntry>
 }
 
+function mcpFingerprint(mcp: unknown): string {
+  return JSON.stringify(mcp ?? null)
+}
+
 function remoteURL(value: string) {
   if (URL.canParse(value)) return new URL(value)
 }
@@ -222,6 +227,7 @@ export const layer = Layer.effect(
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const auth = yield* McpAuth.Service
     const events = yield* EventV2Bridge.Service
+    const plugin = yield* Plugin.Service
     const scope = yield* Scope.Scope
 
     type Transport = StdioClientTransport | StreamableHTTPClientTransport | SSEClientTransport
@@ -551,9 +557,13 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
       }
     }
 
-    const state = yield* InstanceState.make<State>(
+    const state: InstanceState<State> = yield* InstanceState.make<State>(
       Effect.fn("MCP.state")(function* () {
+        // Settle file plugins (local disk, milliseconds) so their config()
+        // hooks are in cfg.mcp. Npm-phase hooks merge in the background below.
+        yield* plugin.listFast().pipe(Effect.asVoid)
         const cfg = yield* cfgSvc.get()
+        const fingerprint = mcpFingerprint(cfg.mcp)
 
         const servers = getMcpServers(cfg.mcp)
 
@@ -642,6 +652,19 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
           }),
         )
 
+        // Npm-phase plugin config() hooks (e.g. oh-my-openagent's MCP merge)
+        // land after init. When they change cfg.mcp, rebuild so contributed
+        // servers appear instead of staying missing. Readers never wait on
+        // this; unchanged cfg is a no-op.
+        yield* Effect.forkScoped(
+          Effect.fn("MCP.refreshExternal")(function* () {
+            yield* plugin.list().pipe(Effect.asVoid)
+            const fresh = yield* cfgSvc.get()
+            if (mcpFingerprint(fresh.mcp) === fingerprint) return
+            yield* InstanceState.invalidate(state)
+          })().pipe(Effect.catchCause((cause) => Effect.logWarning("mcp external refresh failed", { cause }))),
+        )
+
         return s
       }),
     )
@@ -693,16 +716,25 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
         s.defs[name] = result.defs!
         if (result.instructions) s.instructions[name] = result.instructions
         watch(s, name, result.mcpClient, yield* EffectBridge.make(), mcp.timeout)
+        // Fresh transition to connected: notify TUI (pollMcpUntilSettled re-polls
+        // on this) so a post-merge state never lands silently. Never breaks connects.
+        yield* events.publish(ToolsChanged, { server: name }).pipe(Effect.ignore)
       }
     })
 
     // Connects all servers still in pending status. Uses connectOne per server.
     // Servers connect independently; connectOne's connecting-set guard keeps
-    // this idempotent under concurrency.
+    // this idempotent under concurrency. When the background external-plugin
+    // refresh rebuilds state mid-flight, connect results land on the orphaned
+    // object — so re-check identity afterwards and retry on the fresh state
+    // (bounded: rebuilds settle once plugin config stops changing).
     const connectAll = Effect.fn("MCP.connectAll")(function* () {
-      const s = yield* InstanceState.get(state)
-      const pending = Object.keys(s.status).filter((name) => s.status[name]?.status === "pending")
-      yield* Effect.forEach(pending, (name) => connectOne(name), { concurrency: "unbounded", discard: true })
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const s = yield* InstanceState.get(state)
+        const pending = Object.keys(s.status).filter((name) => s.status[name]?.status === "pending")
+        yield* Effect.forEach(pending, (name) => connectOne(name), { concurrency: "unbounded", discard: true })
+        if ((yield* InstanceState.get(state)) === s) return
+      }
     })
     const status = Effect.fn("MCP.status")(function* () {
       yield* connectAll()
@@ -1124,11 +1156,18 @@ export const defaultLayer = layer.pipe(
   Layer.provide(McpAuth.defaultLayer),
   Layer.provide(EventV2Bridge.defaultLayer),
   Layer.provide(Config.defaultLayer),
+  Layer.provide(Plugin.defaultLayer),
   Layer.provide(CrossSpawnSpawner.defaultLayer),
   Layer.provide(FSUtil.defaultLayer),
 )
 
-export const node = LayerNode.make(layer, [CrossSpawnSpawner.node, McpAuth.node, EventV2Bridge.node, Config.node])
+export const node = LayerNode.make(layer, [
+  CrossSpawnSpawner.node,
+  McpAuth.node,
+  EventV2Bridge.node,
+  Config.node,
+  Plugin.node,
+])
 
 // Re-export validation functions and types from core
 export { validateMcpUrl, validateMcpUrlSafe, isPrivateIp, ipToInt, ALLOWED_SCHEMES, PRIVATE_IP_RANGES, type RemoteMcpConfig } from "@opencode-ai/core/mcp/validation"

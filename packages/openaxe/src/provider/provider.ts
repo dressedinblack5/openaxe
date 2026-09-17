@@ -32,6 +32,7 @@ import { ModelV2 } from "@opencode-ai/core/model"
 import { safeFetch } from "@/util/safe-fetch"
 import { ModelStatus } from "./model-status"
 import { RuntimeFlags } from "@/effect/runtime-flags"
+import { mark } from "@/cli/startup-timing"
 import { RuntimeExtensionService, node as runtimeExtNode } from "@/runtime/extension"
 import { registerRuntimeCatalog } from "@/runtime/catalog"
 import { ProviderError } from "./error"
@@ -48,6 +49,18 @@ function pickBy<T>(obj: Record<string, T>, fn: (value: T, key: string) => boolea
 
 function omit<T extends Record<string, any>>(obj: T, keys: string[]): T {
   return Object.fromEntries(Object.entries(obj).filter(([k]) => !keys.includes(k))) as T
+}
+
+function configFingerprint(cfg: {
+  provider?: unknown
+  enabled_providers?: unknown
+  disabled_providers?: unknown
+}): string {
+  return JSON.stringify({
+    provider: cfg.provider ?? null,
+    enabled_providers: cfg.enabled_providers ?? null,
+    disabled_providers: cfg.disabled_providers ?? null,
+  })
 }
 
 function sortBy<T>(items: T[], ...fns: Array<[(item: T) => any, "asc" | "desc"]>): T[] {
@@ -97,7 +110,7 @@ function wrapSSE(res: Response, ms: number, ctl: AbortController) {
     },
     cancel() {
       clearTimeout(id)
-      void reader.cancel()
+      reader.cancel().catch(() => {})
     },
   })
 
@@ -382,6 +395,10 @@ function custom(dep: CustomDep): Record<string, CustomLoader> {
 
           // Skip region prefixing if model already has a cross-region inference profile prefix
           // Models from models.dev may already include prefixes like us., eu., global., etc.
+          if (modelID.startsWith("arn:")) {
+            return sdk.languageModel(modelID)
+          }
+
           const crossRegionPrefixes = ["global.", "us.", "eu.", "jp.", "apac.", "au."]
           if (crossRegionPrefixes.some((prefix) => modelID.startsWith(prefix))) {
             return sdk.languageModel(modelID)
@@ -404,7 +421,7 @@ function custom(dep: CustomDep): Record<string, CustomLoader> {
                 "nova-premier",
                 "nova-2",
                 "claude",
-                "deepseek",
+                "deepseek.r1",
               ].some((m) => modelID.includes(m))
               const isGovCloud = region.startsWith("us-gov")
               if (modelRequiresPrefix && !isGovCloud) {
@@ -1153,6 +1170,8 @@ interface State {
   modelLoaders: Record<string, CustomModelLoader>
   varsLoaders: Record<string, CustomVarsLoader>
   customModels: Record<ProviderV2.ID, Record<ModelV2.ID, Model>>
+  // Background external-plugin merge (kicked off at init, awaited by readers).
+  external: Effect.Effect<void>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/Provider") {}
@@ -1318,10 +1337,16 @@ export const layer = Layer.effect(
     const runtimeFlags = yield* RuntimeFlags.Service
     const runtimeExt = getOrUndefined(yield* Effect.serviceOption(RuntimeExtensionService))
 
-    const state = yield* InstanceState.make<State>(() =>
+    const state: InstanceState<State> = yield* InstanceState.make<State>(() =>
       Effect.gen(function* () {
+        mark("prov:init-start")
         const bridge = yield* EffectBridge.make()
+        // Settle file plugins first (local disk, milliseconds): their config()
+        // hooks must run before the cfg read below. Slow npm plugins merge in
+        // the background below; readers needing them join state.external.
+        const plugins = yield* plugin.listFast()
         const cfg = yield* config.get()
+        const cfgFingerprint = configFingerprint(cfg)
         const modelsDev = yield* modelsDevSvc.get()
 
         // ── Prune models-dev to configured providers ──────────────────────────
@@ -1382,10 +1407,6 @@ export const layer = Layer.effect(
           if (!match) return
           providers[providerID] = mergeDeep(match, provider) as Info
         }
-
-        // load plugins first so config() hook runs before reading cfg.provider
-        yield* plugin.init()
-        const plugins = yield* plugin.list()
 
         // now read config providers - includes any modifications from plugin config() hook
         const configProviders = Object.entries(cfg.provider ?? {})
@@ -1691,11 +1712,12 @@ export const layer = Layer.effect(
           })
         }
 
-        for (const [id, provider] of Object.entries(providers)) {
-          const providerID = ProviderV2.ID.make(id)
+        function pruneProvider(providerID: ProviderV2.ID) {
+          const provider = providers[providerID]
+          if (!provider) return
           if (!isProviderAllowed(providerID)) {
             delete providers[providerID]
-            continue
+            return
           }
 
           const configProvider = cfg.provider?.[providerID]
@@ -1736,8 +1758,12 @@ export const layer = Layer.effect(
 
           if (Object.keys(provider.models).length === 0) {
             delete providers[providerID]
-            continue
+            return
           }
+        }
+
+        for (const [id] of Object.entries(providers)) {
+          pruneProvider(ProviderV2.ID.make(id))
         }
 
         // Register runtime adapters (Codex, Claude Code, etc.) as pseudo-providers
@@ -1753,6 +1779,181 @@ export const layer = Layer.effect(
             delete catalog[id]
           }
         }
+
+        const external = yield* Effect.cached(
+          Effect.fn("Provider.externalPlugins")(function* () {
+            const seen = new Set(plugins)
+            const hooks = (yield* plugin.list()).filter((hook) => !seen.has(hook))
+            if (hooks.length === 0) {
+              mark("prov:external-done")
+              return
+            }
+            // External config() hooks mutate the shared Config state in place.
+            // When they changed anything Provider consumes (providers,
+            // enabled/disabled lists), rebuild from the merged cfg instead of
+            // merging into stale state. Readers re-get after awaiting, so they
+            // observe the rebuilt state. No change → no-op, zero overhead.
+            if (configFingerprint(yield* config.get()) !== cfgFingerprint) {
+              mark("prov:rebuild")
+              yield* InstanceState.invalidate(state)
+              return
+            }
+            const externalIDs = new Set<ProviderV2.ID>()
+            for (const hook of hooks) {
+              if (hook.provider) externalIDs.add(ProviderV2.ID.make(hook.provider.id))
+              if (hook.auth) externalIDs.add(ProviderV2.ID.make(hook.auth.provider))
+            }
+
+            for (const hook of hooks) {
+              const p = hook.provider
+              if (!p) continue
+              const providerID = ProviderV2.ID.make(p.id)
+              if (disabled.has(providerID)) continue
+              if (database[providerID]) continue
+              if (modelsDev[providerID]) continue
+              database[providerID] = {
+                id: providerID,
+                name: (p as { name?: string }).name ?? p.id,
+                source: "custom",
+                env: (p as { env?: string[] }).env ?? [],
+                options: (p as { options?: Record<string, unknown> }).options ?? {},
+                models: {},
+              }
+            }
+
+            for (const hook of hooks) {
+              const p = hook.provider
+              const models = p?.models
+              if (!p || !models) continue
+              const providerID = ProviderV2.ID.make(p.id)
+              if (disabled.has(providerID)) continue
+              const provider = database[providerID]
+              if (!provider) continue
+              const pluginAuth = yield* auth.get(providerID).pipe(Effect.orDie)
+              const merged = yield* Effect.promise(async () => {
+                const next = await models(toPublicInfo(provider), { auth: pluginAuth })
+                return Object.fromEntries(
+                  Object.entries(next).map(([id, model]) => [
+                    id,
+                    {
+                      ...model,
+                      id: ModelV2.ID.make(id),
+                      providerID,
+                    },
+                  ]),
+                )
+              }).pipe(
+                Effect.tapError((error) =>
+                  Effect.logError("external plugin models failed", { provider: p.id, error }),
+                ),
+                Effect.option,
+              )
+              if (merged._tag === "Some") {
+                provider.models = merged.value
+                if (providers[providerID]) {
+                  providers[providerID].models = merged.value
+                }
+              }
+            }
+
+            const auths = yield* auth.all().pipe(Effect.orDie)
+            for (const [id, stored] of Object.entries(auths)) {
+              const providerID = ProviderV2.ID.make(id)
+              if (!externalIDs.has(providerID)) continue
+              if (disabled.has(providerID)) continue
+              if (stored.type === "api") {
+                ensureDatabase(id)
+                if (database[providerID] || providers[providerID]) {
+                  mergeProvider(providerID, {
+                    source: "api",
+                    key: stored.key,
+                  })
+                }
+              }
+            }
+
+            for (const hook of hooks) {
+              if (!hook.auth) continue
+              const providerID = ProviderV2.ID.make(hook.auth.provider)
+              if (disabled.has(providerID)) continue
+              const stored = yield* auth.get(providerID).pipe(Effect.orDie)
+              if (!stored) continue
+              if (!hook.auth.loader) continue
+              const loaded = yield* Effect.promise(() =>
+                hook.auth!.loader!(
+                  () => bridge.promise(auth.get(providerID).pipe(Effect.orDie)) as Promise<Auth.Info>,
+                  toPublicInfo(database[hook.auth!.provider]),
+                ),
+              ).pipe(
+                Effect.tapError((error) =>
+                  Effect.logError("external plugin auth loader failed", { provider: hook.auth!.provider, error }),
+                ),
+                Effect.option,
+              )
+              if (loaded._tag === "None") continue
+              const opts = loaded.value ?? {}
+              const patch: Partial<Info> = providers[providerID]
+                ? { options: opts }
+                : { source: "custom", options: opts }
+              mergeProvider(providerID, patch)
+            }
+
+            for (const [id, fn] of Object.entries(custom(dep))) {
+              const providerID = ProviderV2.ID.make(id)
+              if (!externalIDs.has(providerID)) continue
+              if (disabled.has(providerID)) continue
+              const data = ensureDatabase(id)
+              if (!data) {
+                continue
+              }
+              const result = yield* fn(data)
+              if (result && (result.autoload || providers[providerID])) {
+                if (result.getModel) modelLoaders[providerID] = result.getModel
+                if (result.vars) varsLoaders[providerID] = result.vars
+                if (result.discoverModels) discoveryLoaders[providerID] = result.discoverModels
+                const opts = result.options ?? {}
+                const patch: Partial<Info> = providers[providerID]
+                  ? { options: opts }
+                  : { source: "custom", options: opts }
+                mergeProvider(providerID, patch)
+              }
+            }
+
+            for (const [id, provider] of configProviders) {
+              const providerID = ProviderV2.ID.make(id)
+              if (!externalIDs.has(providerID)) continue
+              const partial: Partial<Info> = { source: "config" }
+              if (provider.env) partial.env = provider.env
+              if (provider.name) partial.name = provider.name
+              if (provider.options) partial.options = provider.options
+              mergeProvider(providerID, partial)
+            }
+
+            if (discoveryLoaders[gitlab] && providers[gitlab] && isProviderAllowed(gitlab)) {
+              yield* Effect.promise(async () => {
+                try {
+                  const discovered = await discoveryLoaders[gitlab]()
+                  for (const [modelID, model] of Object.entries(discovered)) {
+                    if (!providers[gitlab].models[modelID]) {
+                      providers[gitlab].models[modelID] = model
+                    }
+                  }
+                } catch {
+                  // expected for non-standard provider responses
+                }
+              })
+            }
+
+            for (const providerID of externalIDs) {
+              pruneProvider(providerID)
+            }
+            mark("prov:external-done")
+          })().pipe(
+            Effect.catchCause((cause) => Effect.logError("external plugin merge failed", { cause })),
+          ),
+        )
+        yield* Effect.forkScoped(external)
+        mark("prov:internal-done")
         return {
           models: languages,
           providers,
@@ -1761,11 +1962,26 @@ export const layer = Layer.effect(
           modelLoaders,
           varsLoaders,
           customModels,
+          external,
         }
       }),
     )
 
-    const list = Effect.fn("Provider.list")(() => InstanceState.use(state, (s) => s.providers))
+    const ready = Effect.fn("Provider.ready")(function* () {
+      const s = yield* InstanceState.get(state)
+      yield* s.external
+      return yield* InstanceState.get(state)
+    })
+
+    const list = Effect.fn("Provider.list")(function* () {
+      // Fast path: settle file plugins (milliseconds) but never wait for npm
+      // resolve/import. Npm contributions land via the background merge and
+      // rebuild; inference paths (getModel/getLanguage/defaultModel) still
+      // join the full load via ready().
+      yield* plugin.listFast().pipe(Effect.asVoid)
+      const s = yield* InstanceState.get(state)
+      return s.providers
+    })
 
     async function resolveSDK(model: Model, s: State, envs: Record<string, string | undefined>) {
       try {
@@ -1832,8 +2048,8 @@ export const layer = Layer.effect(
         if (existing) return existing
 
         const customFetch = options["fetch"]
-        const chunkTimeout = options["chunkTimeout"]
-        const headerTimeout = options["headerTimeout"]
+        const chunkTimeout = options["chunkTimeout"] ?? 300_000
+        const headerTimeout = options["headerTimeout"] ?? 300_000
         delete options["chunkTimeout"]
         delete options["headerTimeout"]
 
@@ -1900,12 +2116,13 @@ export const layer = Layer.effect(
       }
     }
 
-    const getProvider = Effect.fn("Provider.getProvider")((providerID: ProviderV2.ID) =>
-      InstanceState.use(state, (s) => s.providers[providerID]),
-    )
+    const getProvider = Effect.fn("Provider.getProvider")(function* (providerID: ProviderV2.ID) {
+      const s = yield* ready()
+      return s.providers[providerID]
+    })
 
     const getModel = Effect.fn("Provider.getModel")(function* (providerID: ProviderV2.ID, modelID: ModelV2.ID) {
-      const s = yield* InstanceState.get(state)
+      const s = yield* ready()
       const provider = s.providers[providerID]
       if (!provider) {
         const catalogProvider = s.catalog[providerID]
@@ -1935,7 +2152,7 @@ export const layer = Layer.effect(
     })
 
     const getLanguage = Effect.fn("Provider.getLanguage")(function* (model: Model) {
-      const s = yield* InstanceState.get(state)
+      const s = yield* ready()
       const envs = yield* env.all()
       const key = `${model.providerID}/${model.id}`
       if (s.models.has(key)) return s.models.get(key)!
@@ -1966,7 +2183,7 @@ export const layer = Layer.effect(
     })
 
     const closest = Effect.fn("Provider.closest")(function* (providerID: ProviderV2.ID, query: string[]) {
-      const s = yield* InstanceState.get(state)
+      const s = yield* ready()
       const provider = s.providers[providerID]
       if (!provider) return undefined
       for (const item of query) {
@@ -1987,7 +2204,7 @@ export const layer = Layer.effect(
         )
       }
 
-      const s = yield* InstanceState.get(state)
+      const s = yield* ready()
       const provider = s.providers[providerID]
       if (!provider) return undefined
 
@@ -2051,7 +2268,7 @@ export const layer = Layer.effect(
       const cfg = yield* config.get()
       if (cfg.model) return parseModel(cfg.model)
 
-      const s = yield* InstanceState.get(state)
+      const s = yield* ready()
       const recent = yield* fs.readJson(path.join(Global.Path.state, "model.json")).pipe(
         Effect.map((x): { providerID: ProviderV2.ID; modelID: ModelV2.ID }[] => {
           if (!isRecord(x) || !Array.isArray(x.recent)) return []
@@ -2192,6 +2409,8 @@ export const layer = Layer.effect(
     })
 
     const validateApiKeys = Effect.fn("Provider.validateApiKeys")(function* () {
+      // Boot critical path: report on currently-loaded (internal) providers
+      // without awaiting the background external merge.
       const s = yield* InstanceState.get(state)
       const results: Record<string, { valid: boolean; error?: string }> = {}
 
