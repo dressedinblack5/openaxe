@@ -598,8 +598,8 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
           connecting: new Set(),
         }
 
-        // Defer MCP server connections — just record configs as pending.
-        // Actual connection happens lazily on first access via ensurePendingConnections().
+        // Record configs as pending; actual connects happen eagerly below,
+        // before this state is published to any reader.
         yield* Effect.forEach(
           Object.entries(servers),
           ([key, mcp]) =>
@@ -700,9 +700,9 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
 
     // ── Lazy connection helpers ──────────────────────────────────────────────
     // Connects a single pending MCP server by name. Idempotent — skips if
-    // already connected, disabled, or missing from config.
-    const connectOne = Effect.fn("MCP.connectOne")(function* (name: string) {
-      const s = yield* InstanceState.get(state)
+    // already connected, disabled, or missing from config. Takes state
+    // explicitly so the factory can connect eagerly before publishing it.
+    const connectOneOn = Effect.fn("MCP.connectOneOn")(function* (s: State, name: string) {
       const current = s.status[name]
       if (!current || current.status !== "pending") return
       if (s.connecting.has(name)) return
@@ -720,6 +720,10 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
         // on this) so a post-merge state never lands silently. Never breaks connects.
         yield* events.publish(ToolsChanged, { server: name }).pipe(Effect.ignore)
       }
+    })
+
+    const connectOne = Effect.fn("MCP.connectOne")(function* (name: string) {
+      yield* connectOneOn(yield* InstanceState.get(state), name)
     })
 
     // Connects all servers still in pending status. Uses connectOne per server.
@@ -799,6 +803,8 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
     const connect = Effect.fn("MCP.connect")(function* (name: string) {
       const mcp = yield* requireMcpConfig(name)
       yield* createAndStore(name, { ...mcp, enabled: true })
+      // Persist enabled state to config
+      yield* cfgSvc.updateGlobal({ mcp: { [name]: { ...mcp, enabled: true } } })
     })
 
     const disconnect = Effect.fn("MCP.disconnect")(function* (name: string) {
@@ -807,6 +813,13 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
       yield* closeClient(s, name)
       delete s.clients[name]
       s.status[name] = { status: "disabled" }
+      // Persist disabled state to config
+      const cfg = yield* cfgSvc.get()
+      const servers = getMcpServers(cfg.mcp)
+      const existing = servers[name]
+      if (existing && isMcpConfigured(existing)) {
+        yield* cfgSvc.updateGlobal({ mcp: { [name]: { ...existing, enabled: false } } })
+      }
     })
 
     function requestTimeout(s: State, name: string, configured: McpEntry | undefined, fallback?: number) {

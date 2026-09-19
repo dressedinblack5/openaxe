@@ -206,6 +206,14 @@ export const {
       return pollMcpUntilSettled(project.workspace.current())
     }
 
+    function refreshAgent() {
+      const workspace = project.workspace.current()
+      return sdk.client.app.agents({ workspace }, { throwOnError: true }).then((x) => {
+        const agents = x.data ?? []
+        if (agents.length > 0) setStore("agent", reconcile(agents))
+      })
+    }
+
     event.subscribe((event, { workspace }) => {
       switch (event.type) {
         case "server.instance.disposed":
@@ -470,6 +478,7 @@ export const {
 
         case "server.connected": {
           void refreshMcp()
+          void refreshAgent()
           break
         }
 
