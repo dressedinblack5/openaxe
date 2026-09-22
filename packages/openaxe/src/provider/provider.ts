@@ -1693,6 +1693,9 @@ export const layer = Layer.effect(
           if (provider.env) partial.env = provider.env
           if (provider.name) partial.name = provider.name
           if (provider.options) partial.options = provider.options
+          // Copy models from database (which has config models with tool_call, etc.)
+          const dbProvider = database[providerID]
+          if (dbProvider?.models) partial.models = dbProvider.models
           mergeProvider(providerID, partial)
         }
 
