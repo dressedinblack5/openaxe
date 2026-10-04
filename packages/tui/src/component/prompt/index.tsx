@@ -803,7 +803,7 @@ export function Prompt(props: PromptProps) {
   useBindings(() => {
     return {
       target: inputTarget,
-      enabled: inputTarget() !== undefined && !props.disabled && store.prompt.input !== "",
+      enabled: inputTarget() !== undefined && !props.disabled && store.prompt.input !== "" && dialog.stack.length === 0,
       bindings: tuiConfig.keybinds.get("prompt.clear"),
     }
   })

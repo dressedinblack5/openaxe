@@ -51,18 +51,16 @@ function createEventSource(client: RpcClient): EventSource {
   }
 }
 
-function createInternalFetch(): typeof fetch {
+function createInternalFetch(ServerDefault: typeof import("@/server/server").Default): typeof fetch {
   let first = true
   const fn = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-    // #4: lazy import inside fetch fn (first-call only) — never hoisted to boot
-    const { Server } = await import("@/server/server")
     const { ServerAuth } = await import("@/server/auth")
     const request = new Request(input, init)
     const headers = new Headers(request.headers)
     const auth = ServerAuth.header()
     if (auth) headers.set("Authorization", auth)
     if (first) mark("tui-fetch-start")
-    const response = await Server.Default().app.fetch(new Request(request, { headers }))
+    const response = await ServerDefault().app.fetch(new Request(request, { headers }))
     if (first) {
       first = false
       mark("tui-fetch-done")
@@ -81,7 +79,7 @@ function createInternalFetch(): typeof fetch {
  * Failures only cost boot-time CPU; never blocks or fails boot.
  */
 function prewarmAppLayer(fetchFn: typeof fetch, url: string, directory: string, isExternal: boolean) {
-  void (async () => {
+  return (async () => {
     const warm = (path: string) => fetchFn(`${url}${path}?directory=${encodeURIComponent(directory)}`).catch(() => {})
     const warms = isExternal
       ? [
@@ -101,16 +99,10 @@ function prewarmAppLayer(fetchFn: typeof fetch, url: string, directory: string, 
       // warms that arrive 400ms before the sync.
       await Promise.allSettled(warms)
       const { Effect } = await import("effect")
-      if (isExternal) {
-        const { AppRuntime } = await import("@/effect/app-runtime")
-        await Promise.allSettled([AppRuntime.runPromise(Effect.void)])
-      } else {
-        // Internal mode: skip AppRuntime void warm (~8s, 45 services); CoreRuntime
-        // backs CoreLayer (12 services, ~200MB lighter) and is sufficient for
-        // the trimmed /config + /project/current warms. Best-effort only.
-        const { CoreRuntime } = await import("@/effect/app-runtime")
-        await Promise.allSettled([CoreRuntime.runPromise(Effect.void)])
-      }
+      // Use AppRuntime for both modes — the prewarm must warm the same 45 services
+      // that the real fetch needs, or it's dead code.
+      const { AppRuntime } = await import("@/effect/app-runtime")
+      await Promise.allSettled([AppRuntime.runPromise(Effect.void)])
     } catch {
       // pre-warm is best-effort
     }
@@ -147,7 +139,7 @@ export function resolveThreadDirectory(
 
 async function initOpentuiNativeLib() {
   const { ensureNativeLib } = await import("@/cli/native-lib")
-  const nativeLibPath = ensureNativeLib()
+  const nativeLibPath = await ensureNativeLib()
   if (nativeLibPath) {
     const { setRenderLibPath } = await import("@opentui/core")
     setRenderLibPath(nativeLibPath)
@@ -305,7 +297,14 @@ export const TuiCommand = cmd({
         network.mdns ||
         network.port !== 0 ||
         network.hostname !== "127.0.0.1"
-      if (!external) void import("@/server/server").catch(() => {})
+
+      // Kick off @/server/server import + Server.Default() early so the
+      // ~8s ManagedRuntime.make(AppLayer) starts overlapping with config
+      // loading + worker creation, rather than hitting the critical path
+      // inside run(). ESM caches the module; Server.Default() returns the
+      // cached app on subsequent calls.
+      const serverModule = external ? null : await import("@/server/server").catch(() => null)
+      if (!external && serverModule) void serverModule.Default()
 
       if (args.fork && !args.continue && !args.session) {
         UI.error("--fork requires --continue or --session")
@@ -398,7 +397,13 @@ export const TuiCommand = cmd({
       } else {
         // Internal mode: use webHandler directly (no HTTP server needed)
         mark("server-url-skip")
-        const internalFetch = createInternalFetch()
+        if (!serverModule) {
+          UI.error("Failed to load @/server/server")
+          process.exitCode = 1
+          return
+        }
+        const ServerDefault = serverModule.Default
+        const internalFetch = createInternalFetch(ServerDefault)
         transport = {
           url: "http://opencode.internal",
           fetch: internalFetch,
@@ -407,7 +412,7 @@ export const TuiCommand = cmd({
       }
       // Warm the AppLayer runtime in the background so the sync's first SDK
       // calls don't pay the one-time ~8s service-init cost on the critical path.
-      prewarmAppLayer(transport.fetch, transport.url, cwd, external)
+      const prewarmPromise = prewarmAppLayer(transport.fetch, transport.url, cwd, external)
       try {
         await validateSession({
           url: transport.url,
@@ -473,6 +478,10 @@ export const TuiCommand = cmd({
           })()
         }, 1000).unref?.()
       }
+
+      // Await prewarm before run() so the AppLayer (45 services) is
+      // initialized before the TUI needs the first SDK fetch.
+      await prewarmPromise.catch(() => {})
 
       try {
         mark("run-start")

@@ -8,16 +8,16 @@
  * - CLI missing (spawn failure) → emits a `ProviderError` and completes.
  * - Non-zero exit with no usable output → emits a `ProviderError`.
  * - Cancellation (signal aborted) → kills the process tree and emits a
- *   terminal `Finish` with reason `"unknown"`.
+ *   terminal `Finish` with reason `"other"` (the schema-valid cancel reason).
  */
 import { spawn, stop, type Child } from "@/util/process"
 import type { Stream } from "effect/Stream"
 import { Effect } from "effect"
-import { concat, flatMap, fromIterable, make, scoped, unwrap } from "effect/Stream"
+import { concat, flatMap, fromIterable, make, scoped, tap, unwrap } from "effect/Stream"
 import { LLMEvent } from "@opencode-ai/llm"
 import { codexBinaryCandidates, isBinaryNotFoundError } from "./binary"
 import { jsonlFrames } from "./jsonl"
-import { translateCodexFrame } from "./translate"
+import { createCodexTranslator } from "./translate"
 
 export interface CodexExecOptions {
   readonly cwd: string
@@ -38,12 +38,37 @@ export interface CodexExecOptions {
    * `spawn` from `@/util/process`. Keep the real command vector unchanged.
    */
   readonly spawner?: (cmd: string[], opts: Parameters<typeof spawn>[1]) => Child
+  /**
+   * Native thread to resume (`codex exec resume <id>`). Absent preserves the
+   * legacy fresh-thread behavior.
+   */
+  readonly threadId?: string
+  /** Called once per stream with the new thread id from `thread.started`. */
+  readonly onThreadId?: (id: string) => void
 }
 
 /** Build the `codex exec --json` argument vector. */
 function codexArgs(options: CodexExecOptions): string[] {
+  // ponytail: `exec resume` rejects -s/--sandbox — same policy via -c sandbox_mode
+  // ponytail: `resume` takes flags before the `<SESSION_ID> [PROMPT]`
+  // positionals — anything flag-like after them is rejected as unexpected.
+  // ponytail: verified against real codex-cli 0.154.0 (`exec resume --help`):
+  // usage is `resume [OPTIONS] [SESSION_ID] [PROMPT]` with `-i/--image`
+  // accepted both before the id and after the prompt (bogus-id probes reach
+  // the runtime "no rollout found" error either way), so prompt-then---image
+  // mirrors the fresh path and parses.
+  if (options.threadId) {
+    const args = ["exec", "--json", "--skip-git-repo-check", "--cd", options.cwd, "-c", "sandbox_mode=workspace-write"]
+    if (options.model) args.push("--model", options.model)
+    args.push("resume", options.threadId)
+    return pushPromptAndImages(args, options)
+  }
   const args = ["exec", "--json", "--skip-git-repo-check", "--cd", options.cwd, "--sandbox", "workspace-write"]
   if (options.model) args.push("--model", options.model)
+  return pushPromptAndImages(args, options)
+}
+
+function pushPromptAndImages(args: string[], options: CodexExecOptions): string[] {
   const images = options.images ?? []
   // Codex 0.154.0 defines --image as `<FILE>...`; a prompt after the last
   // image flag is consumed as another image and Codex then reads stdin.
@@ -52,10 +77,21 @@ function codexArgs(options: CodexExecOptions): string[] {
   return args
 }
 
+/** Thread id from a `thread.started` frame — top-level in current CLI, payload-tolerant. */
+function threadIdOf(frame: Record<string, unknown> | null): string | null {
+  if (!frame || frame.type !== "thread.started") return null
+  if (typeof frame.thread_id === "string" && frame.thread_id) return frame.thread_id
+  const payload = frame.payload as Record<string, unknown> | undefined
+  return typeof payload?.thread_id === "string" && payload.thread_id ? payload.thread_id : null
+}
+
 /** Translate one frame into LLMEvents (empty for ignored frames). */
-function eventsForFrame(frame: Record<string, unknown> | null): ReadonlyArray<LLMEvent> {
+function eventsForFrame(
+  translate: (frame: Record<string, unknown>) => readonly LLMEvent[] | undefined,
+  frame: Record<string, unknown> | null,
+): ReadonlyArray<LLMEvent> {
   if (frame === null) return []
-  return translateCodexFrame(frame) ?? []
+  return translate(frame) ?? []
 }
 
 /**
@@ -124,8 +160,17 @@ export function codexExec(options: CodexExecOptions): Stream<LLMEvent, never> {
           (child) => Effect.promise(() => stop(child)),
         )
 
+        // One translator per spawned process so concurrent streams never
+        // share text/tool id counters. onThreadId stays independent of
+        // translate (fires via threadIdOf below).
+        const translator = createCodexTranslator()
+
         if (!child.stdout) {
           // Spawn failed (missing binary or a fake whose stdout is absent).
+          // ponytail: log the cause at the spawn site — the user-facing
+          // providerError below carries only the short message.
+          const cause = (child as unknown as { spawnError?: unknown }).spawnError
+          if (cause) yield* Effect.logWarning("codex spawn failed", { cause })
           return make(LLMEvent.providerError({ message: spawnErrorMessage(child), retryable: false }))
         }
 
@@ -138,7 +183,11 @@ export function codexExec(options: CodexExecOptions): Stream<LLMEvent, never> {
 
         // Stream + translate frames; append a terminal based on exit signal.
         return jsonlFrames(child.stdout).pipe(
-          flatMap((frame) => fromIterable(eventsForFrame(frame))),
+          tap((frame) => {
+            const id = threadIdOf(frame)
+            return id && options.onThreadId ? Effect.sync(() => options.onThreadId!(id)) : Effect.void
+          }),
+          flatMap((frame) => fromIterable(eventsForFrame(translator.translate, frame))),
           concat(terminalEvents(child, stderrChunks, options.signal)),
         )
       }),
@@ -147,19 +196,26 @@ export function codexExec(options: CodexExecOptions): Stream<LLMEvent, never> {
 }
 
 function spawnErrorMessage(child: Child): string {
-  const placeholder = child as unknown as { spawnError?: Error }
-  return placeholder.spawnError?.message ?? "codex: process failed to start (is the Codex CLI installed?)"
+  const err = (child as unknown as { spawnError?: NodeJS.ErrnoException }).spawnError
+  if (!err) return "codex: process failed to start (is the Codex CLI installed?)"
+  const qualifiers = [err.code, typeof err.errno === "number" ? `errno ${err.errno}` : ""].filter(Boolean).join(" ")
+  const detail = err.message ? `: ${err.message}` : ""
+  const tag = qualifiers ? ` [${qualifiers}]` : ""
+  return `codex: process failed to start${tag}${detail} (is the Codex CLI installed?)`
 }
 
 function terminalEvents(child: Child, stderrChunks: string[], signal?: AbortSignal): Stream<LLMEvent, never> {
   return scoped(
     unwrap(
       Effect.gen(function* () {
+        // ponytail: abort wins over the exit code and is checked BEFORE
+        // waiting on the child, so a killed process still reports cancel.
+        if (signal?.aborted) return make(LLMEvent.finish({ reason: "other" }))
         const code = yield* Effect.promise(() => child.exited.catch(() => 1))
+        if (signal?.aborted) return make(LLMEvent.finish({ reason: "other" }))
         const stderr = stderrChunks.join("").trim()
-        const event: LLMEvent = signal?.aborted
-          ? LLMEvent.finish({ reason: "unknown" })
-          : code === 0
+        const event: LLMEvent =
+          code === 0
             ? LLMEvent.finish({ reason: "stop" })
             : LLMEvent.providerError({
                 message: stderr ? `codex exited with code ${code}: ${stderr}` : `codex exited with code ${code}`,

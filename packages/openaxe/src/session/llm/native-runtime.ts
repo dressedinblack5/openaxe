@@ -87,13 +87,14 @@ export function stream(input: StreamInput): StreamResult {
   // OpenAI's official wire field names, so this is identity, not translation
   // — if a field ever needs to differ between the two surfaces, the
   // translation belongs here, not split across both packages.
-  const tools = nativeTools(input.tools, input)
+  const toolsEnabled = input.model.capabilities.toolcall
+  const tools = toolsEnabled ? nativeTools(input.tools, input) : {}
   const request = LLMNative.request({
     model: input.model,
     apiKey: current.apiKey,
     baseURL: current.baseURL,
     messages: ProviderTransform.message(input.messages, input.model, input.providerOptions ?? {}),
-    toolChoice: input.toolChoice,
+    toolChoice: toolsEnabled ? input.toolChoice : "none",
     temperature: input.temperature,
     topP: input.topP,
     topK: input.topK,
@@ -109,7 +110,7 @@ export function stream(input: StreamInput): StreamResult {
         const provider = input.llmClient
           .stream(
             LLMRequest.update(request, {
-              tools: [...request.tools, ...toDefinitions(tools)],
+              tools: toolsEnabled ? [...request.tools, ...toDefinitions(tools)] : [],
             }),
           )
           .pipe(

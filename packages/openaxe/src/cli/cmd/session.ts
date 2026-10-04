@@ -17,7 +17,7 @@ import { InstanceState } from "@/effect/instance-state"
 import { Template } from "@/session/template"
 import { ForkMerge } from "@/session/fork-merge"
 
-function pagerCmd(): string[] {
+async function pagerCmd(): Promise<string[]> {
   const lessOptions = ["-R", "-S"]
   if (process.platform !== "win32") {
     return ["less", ...lessOptions]
@@ -26,18 +26,18 @@ function pagerCmd(): string[] {
   // user could have less installed via other options
   const lessOnPath = which("less")
   if (lessOnPath) {
-    if (Filesystem.stat(lessOnPath)?.size) return [lessOnPath, ...lessOptions]
+    if ((await Filesystem.statAsync(lessOnPath))?.size) return [lessOnPath, ...lessOptions]
   }
 
   if (Flag.OPENCODE_GIT_BASH_PATH) {
     const less = path.join(Flag.OPENCODE_GIT_BASH_PATH, "..", "..", "usr", "bin", "less.exe")
-    if (Filesystem.stat(less)?.size) return [less, ...lessOptions]
+    if ((await Filesystem.statAsync(less))?.size) return [less, ...lessOptions]
   }
 
   const git = which("git")
   if (git) {
     const less = path.join(git, "..", "..", "usr", "bin", "less.exe")
-    if (Filesystem.stat(less)?.size) return [less, ...lessOptions]
+    if ((await Filesystem.statAsync(less))?.size) return [less, ...lessOptions]
   }
 
   // Fall back to Windows built-in more (via cmd.exe)
@@ -234,7 +234,7 @@ export const SessionListCommand = effectCmd({
 
     if (shouldPaginate) {
       yield* Effect.promise(async () => {
-        const proc = Process.spawn(pagerCmd(), {
+        const proc = Process.spawn(await pagerCmd(), {
           stdin: "pipe",
           stdout: "inherit",
           stderr: "inherit",

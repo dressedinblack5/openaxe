@@ -2,7 +2,7 @@ import { LayerNode } from "@opencode-ai/core/effect/layer-node"
 import { PermissionV1 } from "@opencode-ai/core/v1/permission"
 import { Image } from "@/image/image"
 import { SessionV1 } from "@opencode-ai/core/v1/session"
-import { Cause, Deferred, Effect, Exit, Layer, Context, Scope, Schema, Option } from "effect"
+import { Cause, Deferred, Effect, Exit, Layer, Context, Schema, Option } from "effect"
 import { runDrain, takeUntil, tap } from "effect/Stream"
 import { Agent } from "@/agent/agent"
 import { Config } from "@/config/config"
@@ -31,6 +31,7 @@ import { ModelV2 } from "@opencode-ai/core/model"
 import { ProviderV2 } from "@opencode-ai/core/provider"
 import { makeUnsafe } from "effect/DateTime"
 import { RuntimeFlags } from "@/effect/runtime-flags"
+import { FSUtil } from "@opencode-ai/core/fs-util"
 import { Usage, type LLMEvent } from "@opencode-ai/llm"
 import type { ModelMessage } from "ai"
 
@@ -121,7 +122,6 @@ export const layer = Layer.effect(
     const permission = yield* Permission.Service
     const plugin = yield* Plugin.Service
     const summary = yield* SessionSummary.Service
-    const scope = yield* Scope.Scope
     const status = yield* SessionStatus.Service
     const image = yield* Image.Service
     const events = yield* EventV2Bridge.Service
@@ -184,12 +184,16 @@ export const layer = Layer.effect(
 
       const requireV2AssistantMessage = (toolCall?: ToolCall) =>
         toolCall?.assistantMessageID === undefined
-          ? Effect.die("V2 tool settlement has no owning assistant message")
+          ? Effect.logError("V2 tool settlement has no owning assistant message").pipe(
+              Effect.andThen(Effect.die(new Error("V2 tool settlement has no owning assistant message"))),
+            )
           : Effect.succeed(toolCall.assistantMessageID)
 
       const currentV2AssistantMessage = () =>
         ctx.v2AssistantMessageID === undefined
-          ? Effect.die("V2 step settlement has no owning assistant message")
+          ? Effect.logError("V2 step settlement has no owning assistant message").pipe(
+              Effect.andThen(Effect.die(new Error("V2 step settlement has no owning assistant message"))),
+            )
           : Effect.succeed(ctx.v2AssistantMessageID)
 
       const readToolCall = Effect.fn("SessionProcessor.readToolCall")(function* (toolCallID: string) {
@@ -758,7 +762,7 @@ export const layer = Layer.effect(
                 sessionID: ctx.sessionID,
                 messageID: ctx.assistantMessage.parentID,
               })
-              .pipe(Effect.ignore, Effect.forkIn(scope))
+              .pipe(Effect.ignore, Effect.forkChild)
             if (
               !ctx.assistantMessage.summary &&
               isOverBudget({
@@ -1059,6 +1063,10 @@ export const layer = Layer.effect(
                   },
                 }),
               ),
+              // A clean stream means the provider recovered — close the breaker.
+              Effect.tap(() =>
+                Effect.sync(() => SessionRetry.recordBreakerSuccess(currentStreamInput.model.providerID)),
+              ),
               Effect.catch((error: unknown) => handleStreamError(error)),
               Effect.catch(halt),
               Effect.ensuring(cleanup()),
@@ -1068,15 +1076,13 @@ export const layer = Layer.effect(
             if (ctx.blocked || ctx.assistantMessage.error) return "stop"
             if (didFallback) continue
 
-            // ponytail: fire-and-forget learning review. The fiber outlives the
-            // turn (it is forked into the processor layer scope, not the turn
-            // scope), but a process exit before the ~30s review finishes still
-            // drops it silently — acceptable: reviews are best-effort.
+            // forkChild: supervised by the turn fiber, so session cancel
+            // interrupts the review instead of leaking it into the layer scope.
             if (Option.isSome(learning)) {
               const userMessage = lastUserText(currentStreamInput.messages)
               const assistantMessage = ctx.fullAssistantText
 
-              yield* Effect.forkIn(scope)(
+              yield* Effect.forkChild(
                 learning.value.review({
                   sessionID: ctx.sessionID,
                   trigger: "turn_complete",
@@ -1218,6 +1224,7 @@ export const defaultLayer = Layer.suspend(() =>
     Layer.provide(Database.defaultLayer),
     Layer.provide(EventV2Bridge.defaultLayer),
     Layer.provide(Learning.defaultLayer),
+    Layer.provide(FSUtil.defaultLayer),
   ),
 )
 
@@ -1237,6 +1244,7 @@ export const node = LayerNode.make(layer, [
   RuntimeFlags.node,
   Database.node,
   Learning.node,
+  FSUtil.node,
 ])
 
 export * as SessionProcessor from "./processor"

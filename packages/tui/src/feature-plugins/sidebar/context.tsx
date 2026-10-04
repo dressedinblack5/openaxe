@@ -27,7 +27,10 @@ function View(props: { api: TuiPluginApi; session_id: string }) {
 
     const tokens =
       last.tokens.input + last.tokens.output + last.tokens.reasoning + last.tokens.cache.read + last.tokens.cache.write
-    const model = props.api.state.provider.find((item) => item.id === last.providerID)?.models[last.modelID]
+    const providers = props.api.state.provider
+    const model =
+      providers.find((item) => item.id === last.providerID)?.models[last.modelID] ??
+      providers.map((item) => item.models[last.modelID]).find((info) => info !== undefined)
     return {
       tokens,
       percent: model?.limit.context ? Math.round((tokens / model.limit.context) * 100) : null,

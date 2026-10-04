@@ -45,7 +45,7 @@ const keybind = (value: Definition["default"], description: string): Definition 
 export const Definitions = {
   leader: keybind(LeaderDefault, "Leader key for keybind combinations"),
 
-  app_exit: keybind("ctrl+c,ctrl+d,<leader>q", "Exit the application"),
+  app_exit: keybind("ctrl+c,<leader>q", "Exit the application"),
   app_debug: keybind("none", "Toggle debug panel"),
   app_console: keybind("none", "Toggle console"),
   app_heap_snapshot: keybind("none", "Write heap snapshot"),
@@ -63,7 +63,7 @@ export const Definitions = {
   diff_expand: keybind("right", "Expand diff viewer item"),
   diff_expand_all: keybind("E", "Expand all diff viewer folders"),
   diff_collapse: keybind("left", "Collapse diff viewer item"),
-  diff_switch_focus: keybind("tab", "Switch diff viewer focus"),
+  diff_switch_focus: keybind("w", "Switch diff viewer focus"),
   diff_next_hunk: keybind("]", "Jump to next diff hunk"),
   diff_previous_hunk: keybind("[", "Jump to previous diff hunk"),
   diff_next_file: keybind("n", "Jump to next diff file"),
@@ -116,7 +116,7 @@ export const Definitions = {
 
   stash_delete: keybind("ctrl+d", "Delete stash entry"),
   model_provider_list: keybind("ctrl+a", "Open provider list from model dialog"),
-  model_favorite_toggle: keybind("ctrl+f", "Toggle model favorite status"),
+  model_favorite_toggle: keybind("ctrl+shift+f", "Toggle model favorite status"),
   model_list: keybind("<leader>m", "List available models"),
   model_cycle_recent: keybind("f2", "Next recently used model"),
   model_cycle_recent_reverse: keybind("shift+f2", "Previous recently used model"),

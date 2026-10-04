@@ -4,7 +4,7 @@
 // https://github.com/cline/cline/blob/main/evals/diff-edits/diff-apply/diff-06-26-25.ts
 
 import { isAbsolute, join, relative } from "path"
-import { Effect, Schema, Semaphore } from "effect"
+import { Effect, Schema, Scope, Semaphore } from "effect"
 import type { Context } from "./tool"
 import { define } from "./tool"
 import { usesPatchModel } from "./apply_patch"
@@ -34,6 +34,8 @@ function convertToLineEnding(text: string, ending: "\n" | "\r\n"): string {
   return text.replaceAll("\n", "\r\n")
 }
 
+const MAX_LOCKS = 1000
+
 const locks = new Map<string, Semaphore.Semaphore>()
 
 function lock(filePath: string) {
@@ -41,6 +43,10 @@ function lock(filePath: string) {
   const hit = locks.get(resolvedFilePath)
   if (hit) return hit
 
+  if (locks.size >= MAX_LOCKS) {
+    const oldest = locks.keys().next()
+    if (!oldest.done) locks.delete(oldest.value)
+  }
   const next = Semaphore.makeUnsafe(1)
   locks.set(resolvedFilePath, next)
   return next
@@ -64,6 +70,7 @@ export const EditTool = define(
     const afs = yield* FSUtil.Service
     const format = yield* Format.Service
     const events = yield* EventV2Bridge.Service
+    const scope = yield* Scope.Scope
 
     return {
       description: DESCRIPTION,
@@ -193,16 +200,12 @@ export const EditTool = define(
             },
           })
 
-          let output = "Edit applied successfully."
-          yield* lsp.touchFile(filePath, "document")
-          const diagnostics = yield* lsp.diagnostics()
-          const normalizedFilePath = FSUtil.normalizePath(filePath)
-          const block = LSP.Diagnostic.report(filePath, diagnostics[normalizedFilePath] ?? [])
-          if (block) output += `\n\nLSP errors detected in this file, please fix:\n${block}`
+          const output = "Edit applied successfully."
+          yield* lsp.touchFile(filePath, "document").pipe(Effect.ignoreCause, Effect.forkIn(scope))
 
           return {
             metadata: {
-              diagnostics,
+              diagnostics: {},
               diff,
               filediff,
             },

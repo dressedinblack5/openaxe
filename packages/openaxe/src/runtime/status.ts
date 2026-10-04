@@ -1,6 +1,6 @@
 import { Context, Effect, Layer } from "effect"
 import { LayerNode } from "@opencode-ai/core/effect/layer-node"
-import { RuntimeExtensionService, node as runtimeExtNode } from "./extension.js"
+import { RuntimeExtensionService, causeText, node as runtimeExtNode } from "./extension.js"
 import { RuntimeManagerService, RuntimeManagerLayer, type RuntimeManagementStatus } from "./manager.js"
 
 export interface RuntimeStatus {
@@ -28,7 +28,9 @@ export interface Interface {
 export class RuntimeStatusService extends Context.Service<RuntimeStatusService, Interface>()("@opencode/RuntimeStatus") {}
 
 // ponytail: best-effort version probe — never throws, 1s timeout via run already handles nothrow
-async function probeVersion(candidates: ReadonlyArray<string>): Promise<string | null> {
+async function probeVersion(candidates: ReadonlyArray<string>): Promise<{ version: string | null; detail: string | null }> {
+  if (candidates.length === 0) return { version: null, detail: null }
+  const causes: string[] = []
   for (const bin of candidates) {
     try {
       const { run } = await import("@/util/process")
@@ -38,13 +40,19 @@ async function probeVersion(candidates: ReadonlyArray<string>): Promise<string |
       )
       if (res.code === 0) {
         const version = parseVersion(res.stdout.toString())
-        if (version) return version
+        if (version) return { version, detail: null }
+        causes.push(`"${bin} --version" returned no parseable version`)
+      } else {
+        causes.push(`"${bin} --version" exited with code ${res.code}`)
       }
-    } catch {
+    } catch (cause) {
+      causes.push(cause instanceof Error ? cause.message : String(cause))
       continue
     }
   }
-  return null
+  const detail = causes.length > 0 ? `Version probe failed: ${causes[causes.length - 1]}` : "Version probe failed"
+  Effect.runFork(Effect.logWarning("runtime version probe failed", { candidates: [...candidates], causes }))
+  return { version: null, detail }
 }
 
 // ponytail: first semver token on the first line — covers
@@ -96,21 +104,46 @@ const make = Layer.effect(
             // the adapter — managers never touch credentials.
             const manager = yield* managers.get(e.id)
             const resolved = yield* (manager?.resolve() ?? e.runtime.resolveInstall?.() ?? Effect.succeed(null)).pipe(
-              Effect.catch(() => Effect.succeed(null)),
+              Effect.catchCause((cause) =>
+                Effect.logWarning(`runtime install resolve failed for "${e.id}": ${causeText(cause)}`, { runtimeId: e.id }).pipe(
+                  Effect.as(null),
+                ),
+              ),
             )
-            const version =
-              resolved?.version ??
-              (yield* Effect.promise(() => probeVersion(e.runtime.binaries?.() ?? [])).pipe(
-                Effect.catch(() => Effect.succeed(null as string | null)),
-              ))
+            const probed = yield* Effect.promise(() => probeVersion(e.runtime.binaries?.() ?? [])).pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning(`runtime version probe failed for "${e.id}": ${causeText(cause)}`, { runtimeId: e.id }).pipe(
+                  Effect.as({ version: null as string | null, detail: "Version probe failed unexpectedly (see logs)" }),
+                ),
+              ),
+            )
+            const version = resolved?.version ?? probed.version
             const installed = version !== null
             const complete = resolved ? resolved.complete : true
-            const healthDetail = resolved && !resolved.complete ? resolved.reason : null
             const management =
-              (manager && (yield* manager.managementStatus().pipe(Effect.catch(() => Effect.succeed(null))))) ??
+              (manager && (yield* manager.managementStatus().pipe(
+                Effect.catchCause((cause) =>
+                  Effect.logWarning(`runtime management probe failed for "${e.id}": ${causeText(cause)}`, { runtimeId: e.id }).pipe(
+                    Effect.as(null),
+                  ),
+                ),
+              ))) ??
               legacyManagement(installed)
-            const authenticated = yield* e.runtime.checkAuth().pipe(Effect.catch(() => Effect.succeed("unknown" as const)))
+            const authenticated = yield* e.runtime.checkAuth().pipe(
+              Effect.catchCause((cause) =>
+                Effect.logWarning(`runtime auth probe failed for "${e.id}": ${causeText(cause)}`, { runtimeId: e.id }).pipe(
+                  Effect.as("unknown" as const),
+                ),
+              ),
+            )
             const auth = authenticated as boolean | "unknown"
+            const incompleteReason = resolved && !resolved.complete ? resolved.reason : null
+            const probeDetail = !installed ? probed.detail : null
+            const authDetail =
+              installed && auth === "unknown"
+                ? `Login status unknown for "${e.id}" — auth probe failed (see logs)`
+                : null
+            const healthDetail = incompleteReason ?? probeDetail ?? authDetail
             return {
               id: e.id,
               label: e.label,

@@ -139,6 +139,7 @@ const live: Layer.Layer<
             attachments,
             cwd: input.cwd ?? process.cwd(),
             signal: input.abort,
+            sessionId: input.sessionID,
           }),
         }
       }

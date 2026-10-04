@@ -13,7 +13,7 @@ A fork of [anomalyco/opencode](https://github.com/anomalyco/opencode) that strip
 New to openaxe? Here's what to read in order:
 
 | If you want to...          | Start here                                                                    |
-| -------------------------- | ----------------------------------------------------------------------------- |
+| ---------------------------- | ----------------------------------------------------------------------------------- |
 | **Try it now**             | [Quick Start](#quick-start) → [User Guide](#user-guide)                       |
 | **Understand the project** | [Features](#features) → [Architecture](#architecture) → [Security](#security) |
 | **Configure your setup**   | [Configuration](#configuration) → [Providers](#preinstalled-plugins)          |
@@ -162,7 +162,6 @@ Auto-configured on first run. They auto-install the first time you run `openaxe`
 | **oh-my-openagent**          | Agent orchestration: Sisyphus, Prometheus, Momus, Metis agents | server + tui |
 | **opencode-plugin-selector** | Interactive plugin manager                                     | server only  |
 | **@tarquinen/opencode-dcp**  | Context compression for long sessions                          | server + tui |
-| **ecc-universal**            | Everything Claude Code — agents, skills, hooks, MCP, and rules | server only  |
 
 Write your own using the [@opencode-ai/plugin](https://www.npmjs.com/package/@opencode-ai/plugin) SDK.
 

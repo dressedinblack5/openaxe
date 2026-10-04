@@ -249,6 +249,7 @@ export const promoteSteers = Effect.fn("SessionInput.promoteSteers")(function* (
   events: EventV2.Interface,
   sessionID: SessionSchema.ID,
   cutoff: number,
+  limit: number = 500,
 ) {
   const rows = yield* db
     .select()
@@ -262,6 +263,7 @@ export const promoteSteers = Effect.fn("SessionInput.promoteSteers")(function* (
       ),
     )
     .orderBy(asc(SessionInputTable.admitted_seq))
+    .limit(limit)
     .all()
     .pipe(Effect.orDie)
   return yield* publish(db, events, sessionID, rows)

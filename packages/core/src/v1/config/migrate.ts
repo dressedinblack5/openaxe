@@ -8,19 +8,16 @@ import { ConfigProviderV1 } from "./provider"
 import { ConfigProviderOptionsV1 } from "./provider-options"
 
 const keys = new Set([
+  // Keys that ONLY exist in V1 config (not in V2):
   "logLevel",
   "server",
-  "command",
   "reference",
   "snapshot",
-  "plugin",
   "autoshare",
   "disabled_providers",
   "enabled_providers",
   "small_model",
   "mode",
-  "agent",
-  "provider",
   "permission",
   "tools",
   "attachment",

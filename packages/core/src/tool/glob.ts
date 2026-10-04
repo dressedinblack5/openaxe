@@ -75,7 +75,7 @@ export const layer = Layer.effectDiscard(
                 .glob({
                   cwd,
                   pattern: input.pattern,
-                  limit: input.limit ?? Number.MAX_SAFE_INTEGER,
+                  limit: input.limit ?? 100,
                 })
                 .pipe(
                   Effect.map((result) =>

@@ -17,6 +17,7 @@ import {
   ToolListChangedNotificationSchema,
 } from "@modelcontextprotocol/sdk/types.js"
 import { Config } from "@/config/config"
+import { Plugin } from "@/plugin"
 import { ConfigMCPV1 } from "@opencode-ai/core/v1/config/mcp"
 import { InstallationVersion } from "@opencode-ai/core/installation/version"
 import { withTimeout } from "@/util/timeout"
@@ -27,7 +28,7 @@ import { McpAuth } from "./auth"
 import { EventV2Bridge } from "@/event-v2-bridge"
 import { TuiEvent } from "@/server/tui-event"
 
-import { Cause, Effect, Exit, Layer, Option, Context, Schema, Stream } from "effect"
+import { Cause, Effect, Exit, Layer, Option, Context, Schema, Scope, Stream } from "effect"
 
 import { EffectBridge } from "@/effect/bridge"
 import { InstanceState } from "@/effect/instance-state"
@@ -116,7 +117,16 @@ export type Status = Schema.Schema.Type<typeof Status>
 
 // Store transports for OAuth servers to allow finishing auth
 type TransportWithAuth = StreamableHTTPClientTransport | SSEClientTransport
+const MAX_PENDING_OAUTH = 100
 const pendingOAuthTransports = new Map<string, TransportWithAuth>()
+
+function setPendingOAuthTransport(key: string, transport: TransportWithAuth) {
+  if (!pendingOAuthTransports.has(key) && pendingOAuthTransports.size >= MAX_PENDING_OAUTH) {
+    const oldest = pendingOAuthTransports.keys().next()
+    if (!oldest.done) pendingOAuthTransports.delete(oldest.value)
+  }
+  pendingOAuthTransports.set(key, transport)
+}
 
 // Prompt cache types
 type PromptInfo = Awaited<ReturnType<MCPClient["listPrompts"]>>["prompts"][number]
@@ -134,6 +144,10 @@ function getMcpServers(mcp: unknown): Record<string, McpEntry> {
     return mcp.servers as Record<string, McpEntry>
   }
   return mcp as Record<string, McpEntry>
+}
+
+function mcpFingerprint(mcp: unknown): string {
+  return JSON.stringify(mcp ?? null)
 }
 
 function remoteURL(value: string) {
@@ -194,7 +208,7 @@ export interface Interface {
   ) => Effect.Effect<Awaited<ReturnType<MCPClient["readResource"]>> | undefined>
   readonly startAuth: (
     mcpName: string,
-  ) => Effect.Effect<{ authorizationUrl: string; oauthState: string }, NotFoundError>
+  ) => Effect.Effect<{ authorizationUrl: string; oauthState: string }, NotFoundError | Failed>
   readonly authenticate: (mcpName: string) => Effect.Effect<Status, NotFoundError>
   readonly finishAuth: (mcpName: string, authorizationCode: string) => Effect.Effect<Status, NotFoundError>
   readonly removeAuth: (mcpName: string) => Effect.Effect<void>
@@ -213,6 +227,8 @@ export const layer = Layer.effect(
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
     const auth = yield* McpAuth.Service
     const events = yield* EventV2Bridge.Service
+    const plugin = yield* Plugin.Service
+    const scope = yield* Scope.Scope
 
     type Transport = StdioClientTransport | StreamableHTTPClientTransport | SSEClientTransport
 
@@ -314,7 +330,7 @@ export const layer = Layer.effect(
                   })
                   .pipe(Effect.ignore, Effect.as(undefined))
               } else {
-                pendingOAuthTransports.set(key, transport)
+                setPendingOAuthTransport(key, transport)
                 lastStatus = { status: "needs_auth" as const }
                 return events
                   .publish(TuiEvent.ToastShow, {
@@ -541,9 +557,13 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
       }
     }
 
-    const state = yield* InstanceState.make<State>(
+    const state: InstanceState<State> = yield* InstanceState.make<State>(
       Effect.fn("MCP.state")(function* () {
+        // Settle file plugins (local disk, milliseconds) so their config()
+        // hooks are in cfg.mcp. Npm-phase hooks merge in the background below.
+        yield* plugin.listFast().pipe(Effect.asVoid)
         const cfg = yield* cfgSvc.get()
+        const fingerprint = mcpFingerprint(cfg.mcp)
 
         const servers = getMcpServers(cfg.mcp)
 
@@ -578,8 +598,8 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
           connecting: new Set(),
         }
 
-        // Defer MCP server connections — just record configs as pending.
-        // Actual connection happens lazily on first access via ensurePendingConnections().
+        // Record configs as pending; actual connects happen eagerly below,
+        // before this state is published to any reader.
         yield* Effect.forEach(
           Object.entries(servers),
           ([key, mcp]) =>
@@ -632,6 +652,19 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
           }),
         )
 
+        // Npm-phase plugin config() hooks (e.g. oh-my-openagent's MCP merge)
+        // land after init. When they change cfg.mcp, rebuild so contributed
+        // servers appear instead of staying missing. Readers never wait on
+        // this; unchanged cfg is a no-op.
+        yield* Effect.forkScoped(
+          Effect.fn("MCP.refreshExternal")(function* () {
+            yield* plugin.list().pipe(Effect.asVoid)
+            const fresh = yield* cfgSvc.get()
+            if (mcpFingerprint(fresh.mcp) === fingerprint) return
+            yield* InstanceState.invalidate(state)
+          })().pipe(Effect.catchCause((cause) => Effect.logWarning("mcp external refresh failed", { cause }))),
+        )
+
         return s
       }),
     )
@@ -667,9 +700,9 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
 
     // ── Lazy connection helpers ──────────────────────────────────────────────
     // Connects a single pending MCP server by name. Idempotent — skips if
-    // already connected, disabled, or missing from config.
-    const connectOne = Effect.fn("MCP.connectOne")(function* (name: string) {
-      const s = yield* InstanceState.get(state)
+    // already connected, disabled, or missing from config. Takes state
+    // explicitly so the factory can connect eagerly before publishing it.
+    const connectOneOn = Effect.fn("MCP.connectOneOn")(function* (s: State, name: string) {
       const current = s.status[name]
       if (!current || current.status !== "pending") return
       if (s.connecting.has(name)) return
@@ -683,16 +716,29 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
         s.defs[name] = result.defs!
         if (result.instructions) s.instructions[name] = result.instructions
         watch(s, name, result.mcpClient, yield* EffectBridge.make(), mcp.timeout)
+        // Fresh transition to connected: notify TUI (pollMcpUntilSettled re-polls
+        // on this) so a post-merge state never lands silently. Never breaks connects.
+        yield* events.publish(ToolsChanged, { server: name }).pipe(Effect.ignore)
       }
+    })
+
+    const connectOne = Effect.fn("MCP.connectOne")(function* (name: string) {
+      yield* connectOneOn(yield* InstanceState.get(state), name)
     })
 
     // Connects all servers still in pending status. Uses connectOne per server.
     // Servers connect independently; connectOne's connecting-set guard keeps
-    // this idempotent under concurrency.
+    // this idempotent under concurrency. When the background external-plugin
+    // refresh rebuilds state mid-flight, connect results land on the orphaned
+    // object — so re-check identity afterwards and retry on the fresh state
+    // (bounded: rebuilds settle once plugin config stops changing).
     const connectAll = Effect.fn("MCP.connectAll")(function* () {
-      const s = yield* InstanceState.get(state)
-      const pending = Object.keys(s.status).filter((name) => s.status[name]?.status === "pending")
-      yield* Effect.forEach(pending, (name) => connectOne(name), { concurrency: "unbounded", discard: true })
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const s = yield* InstanceState.get(state)
+        const pending = Object.keys(s.status).filter((name) => s.status[name]?.status === "pending")
+        yield* Effect.forEach(pending, (name) => connectOne(name), { concurrency: "unbounded", discard: true })
+        if ((yield* InstanceState.get(state)) === s) return
+      }
     })
     const status = Effect.fn("MCP.status")(function* () {
       yield* connectAll()
@@ -757,6 +803,8 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
     const connect = Effect.fn("MCP.connect")(function* (name: string) {
       const mcp = yield* requireMcpConfig(name)
       yield* createAndStore(name, { ...mcp, enabled: true })
+      // Persist enabled state to config
+      yield* cfgSvc.updateGlobal({ mcp: { [name]: { ...mcp, enabled: true } } })
     })
 
     const disconnect = Effect.fn("MCP.disconnect")(function* (name: string) {
@@ -765,6 +813,13 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
       yield* closeClient(s, name)
       delete s.clients[name]
       s.status[name] = { status: "disabled" }
+      // Persist disabled state to config
+      const cfg = yield* cfgSvc.get()
+      const servers = getMcpServers(cfg.mcp)
+      const existing = servers[name]
+      if (existing && isMcpConfigured(existing)) {
+        yield* cfgSvc.updateGlobal({ mcp: { [name]: { ...existing, enabled: false } } })
+      }
     })
 
     function requestTimeout(s: State, name: string, configured: McpEntry | undefined, fallback?: number) {
@@ -773,9 +828,12 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
     }
 
     const tools = Effect.fn("MCP.tools")(function* () {
-      yield* connectAll()
-      const result: Record<string, Tool> = {}
       const s = yield* InstanceState.get(state)
+      // Serve cached defs immediately; pending servers reconnect in the
+      // background (per-server timeout still applies) so a slow server never
+      // blocks tool listing. Fresh defs land via connectOne + watch.
+      yield* connectAll().pipe(Effect.ignore, Effect.forkIn(scope))
+      const result: Record<string, Tool> = {}
 
       const cfg = yield* cfgSvc.get()
       const servers = getMcpServers(cfg.mcp)
@@ -976,16 +1034,22 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
       }).pipe(
         Effect.catch((error) => {
           if (error instanceof UnauthorizedError && capturedUrl) {
-            pendingOAuthTransports.set(mcpName, transport)
+            setPendingOAuthTransport(mcpName, transport)
             return Effect.succeed({ authorizationUrl: capturedUrl.toString(), oauthState } satisfies AuthResult)
           }
-          return Effect.die(error)
+          return Effect.logError("MCP OAuth connect failed", {
+            mcp: mcpName,
+            error: String(error),
+          }).pipe(Effect.andThen(Effect.fail(new Failed({ name: mcpName }))))
         }),
       )
     })
 
     const authenticate = Effect.fn("MCP.authenticate")(function* (mcpName: string) {
-      const result = yield* startAuth(mcpName)
+      const result = yield* startAuth(mcpName).pipe(
+        Effect.catchTag("MCPFailed", () => Effect.succeed(undefined)),
+      )
+      if (!result) return { status: "failed", error: `Failed to connect to MCP server: ${mcpName}` } satisfies Status
       if (!result.authorizationUrl) {
         const client = "client" in result ? result.client : undefined
         const mcpConfig = yield* requireMcpConfig(mcpName).pipe(
@@ -1105,11 +1169,18 @@ export const defaultLayer = layer.pipe(
   Layer.provide(McpAuth.defaultLayer),
   Layer.provide(EventV2Bridge.defaultLayer),
   Layer.provide(Config.defaultLayer),
+  Layer.provide(Plugin.defaultLayer),
   Layer.provide(CrossSpawnSpawner.defaultLayer),
   Layer.provide(FSUtil.defaultLayer),
 )
 
-export const node = LayerNode.make(layer, [CrossSpawnSpawner.node, McpAuth.node, EventV2Bridge.node, Config.node])
+export const node = LayerNode.make(layer, [
+  CrossSpawnSpawner.node,
+  McpAuth.node,
+  EventV2Bridge.node,
+  Config.node,
+  Plugin.node,
+])
 
 // Re-export validation functions and types from core
 export { validateMcpUrl, validateMcpUrlSafe, isPrivateIp, ipToInt, ALLOWED_SCHEMES, PRIVATE_IP_RANGES, type RemoteMcpConfig } from "@opencode-ai/core/mcp/validation"

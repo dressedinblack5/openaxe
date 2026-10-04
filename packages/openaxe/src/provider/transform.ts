@@ -1428,8 +1428,8 @@ export function schema(model: ProviderModel, schema: JSONSchema7): JSONSchema7 {
     }
   }
 
-  // Convert integer enums to string enums for Google/Gemini
-  if (model.providerID === "google" || model.api.id.includes("gemini")) {
+  // Convert non-string enums to string enums for Google/Gemini
+  if (model.providerID === "google" || model.api.npm === "@ai-sdk/google" || model.api.id.toLowerCase().includes("gemini")) {
     const isPlainObject = (node: unknown): node is Record<string, any> =>
       typeof node === "object" && node !== null && !Array.isArray(node)
     const hasCombiner = (node: unknown) =>
@@ -1467,10 +1467,10 @@ export function schema(model: ProviderModel, schema: JSONSchema7): JSONSchema7 {
       const result: any = {}
       for (const [key, value] of Object.entries(obj)) {
         if (key === "enum" && Array.isArray(value)) {
-          // Convert all enum values to strings
           result[key] = value.map((v) => String(v))
-          // If we have integer type with enum, change type to string
-          if (result.type === "integer" || result.type === "number") {
+          if (result.type === "integer" || result.type === "number" || result.type === "boolean") {
+            result.type = "string"
+          } else if (!result.type && value.some((v) => typeof v === "boolean")) {
             result.type = "string"
           }
         } else if (typeof value === "object" && value !== null) {

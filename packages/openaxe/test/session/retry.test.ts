@@ -91,7 +91,8 @@ describe("session.retry.delay", () => {
 
       const step = yield* Schedule.toStepWithMetadata(
         SessionRetry.policy({
-          provider: "test",
+          // Unique key: breaker state is process-global, other suites also record "test" failures.
+          provider: `retry-policy-test-${Date.now()}`,
           parse: (input: unknown) => input as NonNullable<SessionV1.Assistant["error"]>,
           set: (info) =>
             status.set(sessionID, {
@@ -112,6 +113,27 @@ describe("session.retry.delay", () => {
       })
     }),
   )
+})
+
+describe("session.retry.breaker", () => {
+  test("opens after threshold failures and closes after cooldown", () => {
+    const provider = `breaker-test-${Date.now()}`
+    expect(SessionRetry.isBreakerOpen(provider)).toBe(false)
+    for (let i = 0; i < 4; i++) SessionRetry.recordBreakerFailure(provider)
+    expect(SessionRetry.isBreakerOpen(provider)).toBe(false)
+    SessionRetry.recordBreakerFailure(provider)
+    expect(SessionRetry.isBreakerOpen(provider)).toBe(true)
+    SessionRetry.recordBreakerSuccess(provider)
+    expect(SessionRetry.isBreakerOpen(provider)).toBe(false)
+  })
+
+  test("half-opens after cooldown without success signal", () => {
+    const provider = `breaker-cooldown-${Date.now()}`
+    const now = Date.now()
+    for (let i = 0; i < 5; i++) SessionRetry.recordBreakerFailure(provider, now)
+    expect(SessionRetry.isBreakerOpen(provider, now)).toBe(true)
+    expect(SessionRetry.isBreakerOpen(provider, now + 61_000)).toBe(false)
+  })
 })
 
 describe("session.retry.retryable", () => {

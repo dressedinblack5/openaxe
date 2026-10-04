@@ -57,6 +57,8 @@ const VCS_DIFF_CONTEXT_LINES = 12
 const KV_SHOW_FILE_TREE = "diff_viewer_show_file_tree"
 const KV_SINGLE_PATCH = "diff_viewer_single_patch"
 const KV_VIEW = "diff_viewer_view"
+const PATCH_WINDOW = 10
+const PATCH_OVERSCAN = 3
 type DiffMode = "git" | "branch" | "last-turn"
 type DiffViewerFocus = "patches" | "files"
 type DiffView = "split" | "unified"
@@ -269,6 +271,7 @@ function DiffViewer(props: { api: TuiPluginApi }) {
 
   const selectPatchFile = (fileIndex: number) => {
     revealFileTreeFile(fileIndex)
+    setPatchAnchor(fileIndex)
     setActivePatchFileIndex(fileIndex)
     setSelectedFileIndex(fileIndex)
   }
@@ -277,7 +280,8 @@ function DiffViewer(props: { api: TuiPluginApi }) {
     if (fileIndex === undefined) return
     selectPatchFile(fileIndex)
     const patchNode = patchNodeByFileIndex.get(fileIndex)
-    if (patchNode) scrollPatchNodeToTop(patchNode)
+    if (patchNode && !patchNode.isDestroyed) scrollPatchNodeToTop(patchNode)
+    else setPendingPatchScrollFileIndex(fileIndex)
   }
 
   const jumpToFileIndex = (fileIndex: number | undefined) => {
@@ -294,7 +298,10 @@ function DiffViewer(props: { api: TuiPluginApi }) {
         fileIndex,
         node: patchNodeByFileIndex.get(fileIndex),
       }))
-      .filter((entry): entry is { fileIndex: number; node: BoxRenderable } => Boolean(entry.node))
+      .filter(
+        (entry): entry is { fileIndex: number; node: BoxRenderable } =>
+          Boolean(entry.node) && !entry.node?.isDestroyed,
+      )
       .map((entry) => ({
         ...entry,
         // oxlint-disable-next-line typescript-eslint/no-non-null-assertion -- scroll ref set before pointer state computation
@@ -345,19 +352,50 @@ function DiffViewer(props: { api: TuiPluginApi }) {
         : offset === 1
           ? hunks.find((hunk) => hunk.contentY > patchScroll.scrollTop)
           : hunks.findLast((hunk) => hunk.contentY < patchScroll.scrollTop)
-    if (!next) return
+    if (!next) {
+      if (singlePatch()) return
+      const all = allPatchFiles()
+      const window = patchWindow()
+      const edge = offset === 1 ? all[window.end]?.fileIndex : all[window.start - 1]?.fileIndex
+      if (edge === undefined) return
+      setPatchAnchor(edge)
+      requestAnimationFrame(() => {
+        jumpRelativeHunk(offset)
+      })
+      return
+    }
     selectPatchFile(next.fileIndex)
     patchScroll.scrollTo(next.contentY)
     setSelectedHunk({ fileIndex: next.fileIndex, hunkIndex: next.hunkIndex, scrollTop: patchScroll.scrollTop })
   }
 
   const firstPatchFileIndex = () => fileRows().find((row) => row.fileIndex !== undefined)?.fileIndex
+  const [patchAnchor, setPatchAnchor] = createSignal<number | undefined>()
+  const allPatchFiles = createMemo(() => {
+    return patchFileIndexes().flatMap((fileIndex) => {
+      const file = files()[fileIndex]
+      return file ? [{ file, fileIndex }] : []
+    })
+  })
+  const patchWindow = createMemo(() => {
+    const all = allPatchFiles()
+    if (all.length <= PATCH_WINDOW) return { start: 0, end: all.length }
+    const anchor =
+      patchAnchor() ?? selectedFileIndex() ?? activePatchFileIndex() ?? currentPatchFileIndex() ?? firstPatchFileIndex()
+    let center = all.findIndex((entry) => entry.fileIndex === anchor)
+    if (center === -1) center = 0
+    let start = Math.max(0, center - PATCH_OVERSCAN)
+    let end = start + PATCH_WINDOW
+    if (end > all.length) {
+      end = all.length
+      start = end - PATCH_WINDOW
+    }
+    return { start, end }
+  })
   const visiblePatchFiles = createMemo(() => {
     if (!singlePatch()) {
-      return patchFileIndexes().flatMap((fileIndex) => {
-        const file = files()[fileIndex]
-        return file ? [{ file, fileIndex }] : []
-      })
+      const window = patchWindow()
+      return allPatchFiles().slice(window.start, window.end)
     }
     const fileIndex = singlePatchFileIndex(
       selectedFileIndex(),
@@ -850,7 +888,16 @@ function DiffViewer(props: { api: TuiPluginApi }) {
                       {(entry, index) => {
                         const reviewed = () => reviewedFileNames().has(entry.file.file)
                         return (
-                          <box ref={(element: BoxRenderable) => registerPatchNode(entry.fileIndex, element)}>
+                          <box
+                            ref={(element: BoxRenderable) => {
+                              registerPatchNode(entry.fileIndex, element)
+                              onCleanup(() => {
+                                if (patchNodeByFileIndex.get(entry.fileIndex) === element) {
+                                  patchNodeByFileIndex.delete(entry.fileIndex)
+                                }
+                              })
+                            }}
+                          >
                             {index() !== 0 ? <Separator axis="x" start={showFileTree() ? "edge" : undefined} /> : null}
                             <box
                               flexDirection="row"
@@ -878,7 +925,14 @@ function DiffViewer(props: { api: TuiPluginApi }) {
                               {(patch) => (
                                 <box border={patchLeftBorder()} borderColor={theme().border}>
                                   <diff
-                                    ref={(element: DiffRenderable) => diffNodeByFileIndex.set(entry.fileIndex, element)}
+                                    ref={(element: DiffRenderable) => {
+                                      diffNodeByFileIndex.set(entry.fileIndex, element)
+                                      onCleanup(() => {
+                                        if (diffNodeByFileIndex.get(entry.fileIndex) === element) {
+                                          diffNodeByFileIndex.delete(entry.fileIndex)
+                                        }
+                                      })
+                                    }}
                                     diff={patch()}
                                     view={view()}
                                     filetype={reviewed() ? PLAIN_TEXT_FILETYPE : filetype(entry.file.file)}

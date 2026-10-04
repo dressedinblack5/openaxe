@@ -13,17 +13,18 @@ const opencode = path.resolve(dir, "../../openaxe")
 
 // ponytail: timeout after 120s — Windows CI hangs on bun dev generate; falls back to committed openapi.json
 const generated = await $`timeout 120 bun dev generate > ${dir}/openapi.json`.cwd(opencode).nothrow()
-const useExisting = generated.exitCode !== 0
-if (useExisting) {
-  const existing = Bun.file(path.join(dir, "openapi.json"))
-  if (!(await existing.exists())) {
-    throw new Error("Failed to generate OpenAPI spec and no existing openapi.json found")
-  }
+// The shell redirect truncates js/openapi.json before generate runs, so after
+// a failure the file exists but is empty — and an empty spec hangs
+// @hey-api/openapi-ts until the step times out. Only trust a non-empty spec;
+// otherwise fall back to the committed packages/sdk/openapi.json.
+const fresh = Bun.file(path.join(dir, "openapi.json"))
+const useFresh = generated.exitCode === 0 && fresh.size > 0
+if (!useFresh) {
   console.warn("bun dev generate failed, using committed openapi.json")
 }
 
 await createClient({
-  input: "./openapi.json",
+  input: useFresh ? "./openapi.json" : "../openapi.json",
   output: {
     path: "./src/v2/gen",
     tsConfigPath: path.join(dir, "tsconfig.json"),
@@ -75,4 +76,4 @@ await $`bun prettier --write src/gen`
 await $`bun prettier --write src/v2`
 await $`rm -rf dist`
 await $`bun tsc`
-if (!useExisting) await $`rm openapi.json`
+if (useFresh) await $`rm openapi.json`

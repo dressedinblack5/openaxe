@@ -228,7 +228,7 @@ export const layer = Layer.effect(
         // Reload entries from DB after compaction — the in-memory array is stale
         // (compaction was persisted but entries weren't updated). Always reload so
         // the second compactIfNeeded check reflects the compacted state accurately.
-        entries = yield* SessionHistory.entriesForRunner(db, session.id, system.baselineSeq)
+        entries = yield* SessionHistory.loadLatestForRunner(db, session.id, system.baselineSeq, 100)
         request = LLM.request({
           model,
           providerOptions: { openai: { promptCacheKey } },

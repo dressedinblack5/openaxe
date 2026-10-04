@@ -9,7 +9,7 @@ import { ExitProvider, useExit } from "./context/exit"
 import { tuiMark } from "./startup-timing"
 import { EpilogueProvider } from "./context/epilogue"
 import { copy, handleSelectionKey } from "./util/selection"
-import { createCliRenderer } from "@opentui/core"
+import { createCliRenderer, Renderable } from "@opentui/core"
 import { RouteProvider, useRoute } from "./context/route"
 import {
   Switch,
@@ -362,8 +362,10 @@ export const run = Effect.fn("Tui.run")(function* (input: TuiInput) {
   )
   yield* Effect.sync(() => {
     win32FlushInputBuffer()
-    if (result.reason !== undefined)
+    if (result.reason !== undefined) {
       process.stderr.write((cliErrorMessage(result.reason) ?? errorFormat(result.reason)) + "\n")
+      process.exitCode = 1
+    }
     if (result.epilogue) process.stdout.write(result.epilogue + "\n")
   })
 })
@@ -390,11 +392,29 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
   const attention = createTuiAttention({ renderer, config: tuiConfig, kv })
   const clipboard = useClipboard()
 
+  function focusFirst(item: Renderable): Renderable | null {
+    for (const child of item.getChildren()) {
+      if (!child.isDestroyed && child.focusable) return child
+      const found = focusFirst(child)
+      if (found) return found
+    }
+    return null
+  }
+
+  function focusPrompt() {
+    const prompt = promptRef.current
+    if (prompt) {
+      prompt.focus()
+      return
+    }
+    focusFirst(renderer.root)?.focus()
+  }
+
   const onWindowFocus = () => {
     if (dialog.stack.length > 0) return
     if (getDiffViewerFocus() === "files") return
     if (renderer.currentFocusedEditor) return
-    promptRef.current?.focus()
+    focusPrompt()
   }
 
   renderer.on("focus", onWindowFocus)
@@ -406,11 +426,9 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
       (len, prev) => {
         if (len !== 0) return
         if (prev === undefined || prev === 0) return
-        setTimeout(() => {
-          if (dialog.stack.length !== 0) return
-          if (renderer.currentFocusedEditor !== null) return
-          promptRef.current?.focus()
-        }, 1)
+        if (dialog.stack.length !== 0) return
+        if (renderer.currentFocusedEditor !== null) return
+        focusPrompt()
       },
     ),
   )
@@ -1086,6 +1104,7 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
   useBindings(() => ({
     mode: OPENCODE_BASE_MODE,
     enabled: () => {
+      if (dialog.stack.length !== 0) return false
       const current = promptRef.current
       if (!current?.focused) return true
       return current.current.input === ""

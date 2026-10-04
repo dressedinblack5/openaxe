@@ -62,6 +62,9 @@ export const SessionTable = sqliteTable(
     index("session_workspace_idx").on(table.workspace_id),
     index("session_parent_idx").on(table.parent_id),
     index("session_workspace_time_created_idx").on(table.workspace_id, table.time_created),
+    index("session_directory_idx").on(table.directory),
+    index("session_time_updated_idx").on(table.time_updated),
+    index("session_time_archived_idx").on(table.time_archived),
   ],
 )
 

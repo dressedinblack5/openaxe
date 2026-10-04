@@ -1,4 +1,6 @@
 import { Effect, Schema, Scope, Exit } from "effect"
+import type { PlatformError } from "effect/PlatformError"
+import { Image } from "@/image/image"
 import { Kanban } from "@opencode-ai/core/kanban/kanban"
 import type { Context, DefWithoutID, ExecuteResult } from "./tool"
 import { define } from "./tool"
@@ -21,7 +23,7 @@ import { Wildcard } from "@opencode-ai/core/util/wildcard"
 export interface KanbanSwarmPromptOps {
   cancel(sessionID: SessionID): Effect.Effect<void>
   resolvePromptParts(template: string): Effect.Effect<SessionPrompt.PromptInput["parts"]>
-  prompt(input: SessionPrompt.PromptInput): Effect.Effect<SessionV1.WithParts>
+  prompt(input: SessionPrompt.PromptInput): Effect.Effect<SessionV1.WithParts, Image.Error | PlatformError>
 }
 
 export const Parameters = Schema.Struct({
@@ -371,8 +373,9 @@ export const KanbanSwarmTool = define(
               )
             }
 
-            const _parentCard = yield* kanban.getBoard(params.boardId).pipe(
-              Effect.flatMap((_board) => kanban.listCards({ boardId: params.boardId })),
+            const board = yield* kanban.getBoard(params.boardId)
+            if (!board) return yield* Effect.fail(new Error(`Board not found: ${params.boardId}`))
+            yield* kanban.listCards({ boardId: params.boardId }).pipe(
               Effect.map((cards) => cards.find((c) => c.id === params.parentId)),
               Effect.flatMap((card) =>
                 card ? Effect.succeed(card) : Effect.fail(new Error(`Parent card not found: ${params.parentId}`)),

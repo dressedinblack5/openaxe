@@ -52,12 +52,17 @@ export const layer: Layer.Layer<Service, never, FSUtil.Service | AppProcess.Serv
     const fs = yield* FSUtil.Service
     const appProcess = yield* AppProcess.Service
     const config = yield* Config.Service
+    const MAX_LOCKS = 1000
     const locks = new Map<string, Semaphore.Semaphore>()
 
     const lock = (key: string) => {
       const hit = locks.get(key)
       if (hit) return hit
 
+      if (locks.size >= MAX_LOCKS) {
+        const oldest = locks.keys().next()
+        if (!oldest.done) locks.delete(oldest.value)
+      }
       const next = Semaphore.makeUnsafe(1)
       locks.set(key, next)
       return next

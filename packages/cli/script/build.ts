@@ -13,13 +13,98 @@ const dir = path.resolve(import.meta.dirname, "..")
 const binary = "lildax"
 process.chdir(dir)
 
-await rm("dist", { recursive: true, force: true })
-
 const singleFlag = process.argv.includes("--single")
 const baselineFlag = process.argv.includes("--baseline")
 const skipInstall = process.argv.includes("--skip-install")
+const cleanFlag = process.argv.includes("--clean")
+
+if (cleanFlag) await rm("dist", { recursive: true, force: true })
+
+// Incremental-build cache, same contract as packages/openaxe/script/build.ts:
+// skip up-to-date targets and lockfile-unchanged installs; `--clean` wipes.
+const buildInputs = ["package.json", "tsconfig.json", "script/build.ts", "script/generate.ts", "src"]
+const rootLockfile = path.resolve(dir, "../../bun.lock")
+const installStamp = path.resolve(dir, "node_modules/.cli-build-install-stamp")
+
+async function newestInputMtime(): Promise<number> {
+  let newest = 0
+  for (const input of buildInputs) {
+    const abs = path.resolve(dir, input)
+    if (!fs.existsSync(abs)) continue
+    if (fs.statSync(abs).isDirectory()) {
+      for await (const file of new Bun.Glob("**/*").scan({ cwd: abs, onlyFiles: true })) {
+        const mtime = fs.statSync(path.join(abs, file)).mtimeMs
+        if (mtime > newest) newest = mtime
+      }
+    } else {
+      const mtime = fs.statSync(abs).mtimeMs
+      if (mtime > newest) newest = mtime
+    }
+  }
+  if (fs.existsSync(rootLockfile)) {
+    const lockMtime = fs.statSync(rootLockfile).mtimeMs
+    if (lockMtime > newest) newest = lockMtime
+  }
+  return newest
+}
+
+async function nativeInstallsUpToDate(): Promise<boolean> {
+  try {
+    const stamp = (await Bun.file(installStamp).text()).trim()
+    return stamp === Bun.hash(await Bun.file(rootLockfile).text()).toString()
+  } catch {
+    return false
+  }
+}
+
 const sourcemapsFlag = process.argv.includes("--sourcemaps")
 const plugin = createSolidTransformPlugin()
+
+// Patch tiktoken's CJS wasm loader: inside compiled binaries __dirname is a
+// forward-slash bunfs path (B:/~BUN/root/... on win32) while path.sep is "\\",
+// so its separator-based candidate walk collapses → "Missing tiktoken_bg.wasm".
+// The wasm is copied next to every binary below; check there via process.execPath.
+const patchTiktokenLoader: Bun.BunPlugin = {
+  name: "patch-tiktoken-loader",
+  setup(build) {
+    build.onLoad({ filter: /tiktoken[\\/]lite[\\/]tiktoken\.cjs$/ }, async (args) => {
+      const source = await Bun.file(args.path).text()
+      const needle = 'candidates.unshift(path.join(__dirname, "./tiktoken_bg.wasm"));'
+      if (!source.includes(needle)) {
+        console.warn(`  warning: tiktoken loader changed shape, patch skipped: ${args.path}`)
+        return { contents: source, loader: "js" }
+      }
+      const patch = [
+        'if (typeof process !== "undefined" && process.execPath) {',
+        '  candidates.unshift(path.join(path.dirname(process.execPath), "tiktoken_bg.wasm"));',
+        "}",
+        needle,
+      ].join("\n")
+      return { contents: source.replace(needle, patch), loader: "js" }
+    })
+  },
+}
+
+function platformSuffix(item: (typeof allTargets)[number]) {
+  // npm packages use "win32", not "windows" — keep the npm platform name
+  return `${item.os}-${item.arch}${item.abi === "musl" ? "-musl" : ""}`
+}
+
+function nativeLibName(os: string) {
+  if (os === "win32") return "opentui.dll"
+  if (os === "darwin") return "libopentui.dylib"
+  return "libopentui.so"
+}
+
+function resolveTiktokenWasm(from: string): string | undefined {
+  try {
+    const glob = new Bun.Glob(".bun/tiktoken@*/node_modules/tiktoken/lite/tiktoken_bg.wasm")
+    for (const match of glob.scanSync({ cwd: path.join(from, "node_modules"), absolute: true })) return match
+  } catch {
+    return undefined
+  }
+  return undefined
+}
 
 const allTargets: {
   os: string
@@ -64,7 +149,16 @@ function compileTarget(item: (typeof allTargets)[number]): Bun.Build.CompileTarg
   return item.avx2 === false ? `bun-linux-${arch}-baseline` : `bun-linux-${arch}`
 }
 
-if (!skipInstall) await $`bun install --os="*" --cpu="*" @opentui/core@${pkg.dependencies["@opentui/core"]}`
+if (!skipInstall && !(await nativeInstallsUpToDate())) {
+  await $`bun install --os="*" --cpu="*" @opentui/core@${pkg.dependencies["@opentui/core"]}`
+  try {
+    await Bun.write(installStamp, Bun.hash(await Bun.file(rootLockfile).text()).toString())
+  } catch {
+    // best-effort: a missing stamp just means installs run next time
+  }
+}
+
+const inputMtime = await newestInputMtime()
 
 const localParserWorker = path.resolve(dir, "node_modules/@opentui/core/parser.worker.js")
 const rootParserWorker = path.resolve(dir, "../../node_modules/@opentui/core/parser.worker.js")
@@ -81,11 +175,18 @@ for (const item of targets) {
     .filter(Boolean)
     .join("-")
   const name = target.replace(binary, "cli")
+  if (!cleanFlag && fs.existsSync(`./dist/${name}/bin/${binary}`)) {
+    const outMtime = fs.statSync(`./dist/${name}/bin/${binary}`).mtimeMs
+    if (outMtime > inputMtime) {
+      console.log(`skipping ${name} (up-to-date)`)
+      continue
+    }
+  }
   console.log(`building ${name}`)
   const result = await Bun.build({
     entrypoints: ["./src/index.ts", parserWorker],
     tsconfig: "./tsconfig.json",
-    plugins: [plugin],
+    plugins: [plugin, patchTiktokenLoader],
     external: ["node-gyp"],
     format: "esm",
     minify: true,
@@ -149,5 +250,25 @@ for (const item of targets) {
     await $`cp ${src} ./dist/${name}/bin/${vec0Name}`
   } catch {
     console.warn(`  warning: could not copy vec0 for ${name}`)
+  }
+
+  try {
+    const libName = nativeLibName(item.os)
+    const platformPkg = `@opentui/core-${platformSuffix(item)}`
+    const localLib = path.resolve(dir, `node_modules/${platformPkg}/${libName}`)
+    const rootLib = path.resolve(dir, `../../node_modules/${platformPkg}/${libName}`)
+    const src = fs.realpathSync(fs.existsSync(localLib) ? localLib : rootLib)
+    await $`cp ${src} ./dist/${name}/bin/${libName}`
+  } catch {
+    console.warn(`  warning: could not copy native lib for ${name}`)
+  }
+
+  try {
+    const wasmSrc =
+      resolveTiktokenWasm(dir) ?? resolveTiktokenWasm(path.resolve(dir, "../.."))
+    if (!wasmSrc) throw new Error("tiktoken_bg.wasm not found")
+    await $`cp ${wasmSrc} ./dist/${name}/bin/tiktoken_bg.wasm`
+  } catch {
+    console.warn(`  warning: could not copy tiktoken_bg.wasm for ${name}`)
   }
 }
