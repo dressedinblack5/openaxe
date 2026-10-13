@@ -60,31 +60,6 @@ async function nativeInstallsUpToDate(): Promise<boolean> {
 const sourcemapsFlag = process.argv.includes("--sourcemaps")
 const plugin = createSolidTransformPlugin()
 
-// Patch tiktoken's CJS wasm loader: inside compiled binaries __dirname is a
-// forward-slash bunfs path (B:/~BUN/root/... on win32) while path.sep is "\\",
-// so its separator-based candidate walk collapses → "Missing tiktoken_bg.wasm".
-// The wasm is copied next to every binary below; check there via process.execPath.
-const patchTiktokenLoader: Bun.BunPlugin = {
-  name: "patch-tiktoken-loader",
-  setup(build) {
-    build.onLoad({ filter: /tiktoken[\\/]lite[\\/]tiktoken\.cjs$/ }, async (args) => {
-      const source = await Bun.file(args.path).text()
-      const needle = 'candidates.unshift(path.join(__dirname, "./tiktoken_bg.wasm"));'
-      if (!source.includes(needle)) {
-        console.warn(`  warning: tiktoken loader changed shape, patch skipped: ${args.path}`)
-        return { contents: source, loader: "js" }
-      }
-      const patch = [
-        'if (typeof process !== "undefined" && process.execPath) {',
-        '  candidates.unshift(path.join(path.dirname(process.execPath), "tiktoken_bg.wasm"));',
-        "}",
-        needle,
-      ].join("\n")
-      return { contents: source.replace(needle, patch), loader: "js" }
-    })
-  },
-}
-
 function platformSuffix(item: (typeof allTargets)[number]) {
   // npm packages use "win32", not "windows" — keep the npm platform name
   return `${item.os}-${item.arch}${item.abi === "musl" ? "-musl" : ""}`
@@ -94,16 +69,6 @@ function nativeLibName(os: string) {
   if (os === "win32") return "opentui.dll"
   if (os === "darwin") return "libopentui.dylib"
   return "libopentui.so"
-}
-
-function resolveTiktokenWasm(from: string): string | undefined {
-  try {
-    const glob = new Bun.Glob(".bun/tiktoken@*/node_modules/tiktoken/lite/tiktoken_bg.wasm")
-    for (const match of glob.scanSync({ cwd: path.join(from, "node_modules"), absolute: true })) return match
-  } catch {
-    return undefined
-  }
-  return undefined
 }
 
 const allTargets: {
@@ -186,7 +151,7 @@ for (const item of targets) {
   const result = await Bun.build({
     entrypoints: ["./src/index.ts", parserWorker],
     tsconfig: "./tsconfig.json",
-    plugins: [plugin, patchTiktokenLoader],
+    plugins: [plugin],
     external: ["node-gyp"],
     format: "esm",
     minify: true,
@@ -261,14 +226,5 @@ for (const item of targets) {
     await $`cp ${src} ./dist/${name}/bin/${libName}`
   } catch {
     console.warn(`  warning: could not copy native lib for ${name}`)
-  }
-
-  try {
-    const wasmSrc =
-      resolveTiktokenWasm(dir) ?? resolveTiktokenWasm(path.resolve(dir, "../.."))
-    if (!wasmSrc) throw new Error("tiktoken_bg.wasm not found")
-    await $`cp ${wasmSrc} ./dist/${name}/bin/tiktoken_bg.wasm`
-  } catch {
-    console.warn(`  warning: could not copy tiktoken_bg.wasm for ${name}`)
   }
 }
