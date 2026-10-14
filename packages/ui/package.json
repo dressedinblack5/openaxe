@@ -56,11 +56,8 @@
     "marked-katex-extension": "5.1.6",
     "marked-shiki": "1.2.1",
     "motion": "12.34.5",
-    "motion-dom": "12.34.3",
-    "motion-utils": "12.29.2",
     "shiki": "4.2.0",
     "solid-js": "1.9.10",
-    "solid-list": "0.3.0",
-    "strip-ansi": "7.1.2"
+    "solid-list": "0.3.0"
   }
 }

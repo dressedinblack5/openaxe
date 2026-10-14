@@ -23,9 +23,7 @@
     "@opencode-ai/tui": "workspace:*",
     "@opentui/core": "0.4.2",
     "@opentui/solid": "0.4.2",
-    "@parcel/watcher": "2.5.1",
-    "effect": "4.0.0-beta.82",
-    "solid-js": "1.9.10"
+    "effect": "4.0.0-beta.82"
   },
   "devDependencies": {
     "@opencode-ai/script": "workspace:*",
