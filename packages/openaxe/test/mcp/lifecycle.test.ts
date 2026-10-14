@@ -2,10 +2,11 @@ import path from "node:path"
 import { pathToFileURL } from "node:url"
 import { expect, mock, beforeEach } from "bun:test"
 import { ListRootsRequestSchema, ToolListChangedNotificationSchema } from "@modelcontextprotocol/sdk/types.js"
-import { Cause, Effect, Exit } from "effect"
+import { Cause, Effect, Exit, Layer } from "effect"
 import type { MCP as MCPNS } from "../../src/mcp/index"
 import { testEffect } from "../lib/effect"
 import { TestInstance } from "../fixture/fixture"
+import { Config } from "@/config/config"
 
 // --- Mock infrastructure ---
 
@@ -271,11 +272,39 @@ beforeEach(() => {
   transportCloseCount = 0
 })
 
-// Import after mocks
+// Test-specific Config layer: override updateGlobal to be a no-op for test isolation
+const TestConfigLayer = Layer.effect(
+  Config.Service,
+  Effect.gen(function* () {
+    const config = yield* Config.Service
+    return {
+      ...config,
+      updateGlobal: () => Effect.succeed({ info: {} as any, changed: false }),
+    }
+  }),
+).pipe(Layer.provide(Config.defaultLayer))
+
+// Import after mocks (mocks must be set up before importing MCP)
 const { MCP } = await import("../../src/mcp/index")
 const { McpOAuthCallback } = await import("../../src/mcp/oauth-callback")
+const { McpAuth } = await import("../../src/mcp/auth")
+const { EventV2Bridge } = await import("../../src/event-v2-bridge")
+const { Plugin } = await import("../../src/plugin")
+const { CrossSpawnSpawner } = await import("@opencode-ai/core/cross-spawn-spawner")
+const { FSUtil } = await import("@opencode-ai/core/fs-util")
 
-const it = testEffect(MCP.defaultLayer)
+// Same providers as MCP.defaultLayer, with only Config swapped for a stub
+// whose updateGlobal is a no-op (connect/disconnect persist there).
+const TestMcpLayer = MCP.layer.pipe(
+  Layer.provide(McpAuth.defaultLayer),
+  Layer.provide(EventV2Bridge.defaultLayer),
+  Layer.provide(TestConfigLayer),
+  Layer.provide(Plugin.defaultLayer),
+  Layer.provide(CrossSpawnSpawner.defaultLayer),
+  Layer.provide(FSUtil.defaultLayer),
+)
+
+const it = testEffect(TestMcpLayer)
 
 function statusName(status: Record<string, MCPNS.Status> | MCPNS.Status, server: string) {
   if ("status" in status) return status.status

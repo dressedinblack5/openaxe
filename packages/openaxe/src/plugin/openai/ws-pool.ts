@@ -67,6 +67,12 @@ export function createWebSocketFetch(options?: CreateWebSocketFetchOptions) {
     if (!sessionID) {
       return httpFetch(input, httpInit)
     }
+    // Without an Authorization header the wss:// handshake fails with
+    // 401 "Missing bearer" and retries 5x before falling back. Skip the
+    // socket attempt so HTTP surfaces the real auth error immediately.
+    if (!internalHeaders["authorization"]) {
+      return httpFetch(input, httpInit)
+    }
     const key = `${sessionID}:conversation`
 
     const entry = pool.get(key) ?? { lastUsedAt: Date.now(), busy: false, fallback: false, streamFailures: 0 }

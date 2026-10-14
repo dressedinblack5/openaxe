@@ -59,7 +59,7 @@ function wrapSSE(res: Response, ms: number, ctl: AbortController) {
     },
     cancel() {
       clearTimeout(id)
-      void reader.cancel()
+      reader.cancel().catch(() => {})
     },
   })
 

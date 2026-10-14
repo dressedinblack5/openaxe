@@ -162,7 +162,6 @@ Auto-configured on first run. They auto-install the first time you run `openaxe`
 | **oh-my-openagent**          | Agent orchestration: Sisyphus, Prometheus, Momus, Metis agents | server + tui |
 | **opencode-plugin-selector** | Interactive plugin manager                                     | server only  |
 | **@tarquinen/opencode-dcp**  | Context compression for long sessions                          | server + tui |
-| **ecc-universal**            | Everything Claude Code — agents, skills, hooks, MCP, and rules | server only  |
 
 Write your own using the [@opencode-ai/plugin](https://www.npmjs.com/package/@opencode-ai/plugin) SDK.
 

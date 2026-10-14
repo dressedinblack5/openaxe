@@ -28,8 +28,9 @@ import { HttpRouter } from "effect/unstable/http"
 import { EffectBridge } from "@/effect/bridge"
 import { InstanceState } from "@/effect/instance-state"
 import { errorMessage } from "@/util/error"
+import { ConfigPlugin } from "@/config/plugin"
 import { PluginLoader } from "./loader"
-import { parsePluginSpecifier, readPluginId, readV1Plugin, resolvePluginId, resolveToolsEntrypoint, isRecord } from "./shared"
+import { parsePluginSpecifier, pluginSource, readPluginId, readV1Plugin, resolvePluginId, resolveToolsEntrypoint, isRecord } from "./shared"
 import { registerAdapter } from "@/control-plane/adapters"
 import type { WorkspaceAdapter } from "@/control-plane/types"
 import { RuntimeFlags } from "@/effect/runtime-flags"
@@ -40,6 +41,11 @@ type State = {
   hooks: Hooks[]
   hookMap: Map<string, Function[]>
   deferredExternal: Effect.Effect<void>
+  externalFiles: Effect.Effect<void>
+  // Frozen internal-only snapshot for fast-path consumers (e.g. Provider
+  // init) that must not await external plugin loading.
+  internal: Hooks[]
+  fileHooks: Hooks[]
 }
 
 // Hook names that follow the (input, output) => Promise<void> trigger pattern
@@ -54,6 +60,7 @@ export interface Interface {
     output: Output,
   ) => Effect.Effect<Output>
   readonly list: () => Effect.Effect<Hooks[]>
+  readonly listFast: () => Effect.Effect<Hooks[]>
   readonly init: () => Effect.Effect<void>
 }
 
@@ -197,22 +204,26 @@ export const layer = Layer.effect(
           )
         }
 
-        // Defer external plugin loading — heavy npm imports, disk I/O, and
-        // plugin initialization run on first list() or trigger() call.
-        const deferredExternal = yield* Effect.cached(
-          Effect.fn("Plugin.loadExternal")(function* () {
-            const plugins = flags.pure
-              ? []
-              : (cfg.plugin_origins ?? []).filter((p) => !flags.disableDefaultPlugins || p.scope !== "global")
-            if (flags.pure && cfg.plugin_origins?.length) {
-            }
-            if (plugins.length) yield* config.waitForDependencies()
+        const internal = [...hooks]
+        const fileHooks: Hooks[] = []
 
-            const allowlist = cfg.pluginAllowlist
+        const origins = flags.pure
+          ? []
+          : (cfg.plugin_origins ?? []).filter((p) => !flags.disableDefaultPlugins || p.scope !== "global")
+        if (flags.pure && cfg.plugin_origins?.length) {
+        }
+
+        const allowlist = cfg.pluginAllowlist
+
+        const loadBatch = (batch: typeof origins) =>
+          Effect.gen(function* () {
+            const fresh: Hooks[] = []
+            if (batch.length === 0) return fresh
+            yield* config.waitForDependencies()
 
             const loaded = yield* Effect.promise(() =>
               PluginLoader.loadExternal({
-                items: plugins,
+                items: batch,
                 kind: "server",
                 allowlist,
                 report: {
@@ -246,6 +257,7 @@ export const layer = Layer.effect(
             )
             for (const load of loaded) {
               if (!load) continue
+              const before = hooks.length
 
               // Keep plugin execution sequential so hook registration and execution
               // order remains deterministic across plugin runs.
@@ -294,7 +306,37 @@ export const layer = Layer.effect(
                   Effect.ignore,
                 )
               }
+
+              fresh.push(...hooks.slice(before))
             }
+
+            for (const hook of fresh) {
+              yield* Effect.tryPromise({
+                try: () => Promise.resolve(hook.config?.(cfg as Record<string, unknown>)),
+                catch: errorMessage,
+              }).pipe(
+                Effect.tapError((error) => Effect.logError("plugin config hook failed", { error })),
+                Effect.ignore,
+              )
+            }
+            return fresh
+          })
+
+        // File plugins resolve from local disk (no npm), so this phase settles
+        // in milliseconds and is awaited on the critical path via listFast().
+        // Npm resolve/verify + dynamic import stays in the background merge.
+        // Hook order becomes internal, file (config order), npm (config order).
+        const externalFiles = yield* Effect.cached(
+          Effect.fn("Plugin.loadExternalFiles")(function* () {
+            fileHooks.push(...(yield* loadBatch(origins.filter((p) => pluginSource(ConfigPlugin.pluginSpecifier(p.spec)) === "file"))))
+          })().pipe(
+            Effect.catchCause((cause) => Effect.logError("background external file plugin load failed", { cause })),
+          ),
+        )
+        const deferredExternal = yield* Effect.cached(
+          Effect.fn("Plugin.loadExternal")(function* () {
+            yield* externalFiles
+            yield* loadBatch(origins.filter((p) => pluginSource(ConfigPlugin.pluginSpecifier(p.spec)) !== "file"))
 
             // Notify all plugins (internal + newly loaded external) of current config
             for (const hook of hooks) {
@@ -321,8 +363,18 @@ export const layer = Layer.effect(
                 list.push(fn)
               }
             }
-          })(),
+          })().pipe(
+            Effect.catchCause((cause) => Effect.logError("background external plugin load failed", { cause })),
+          ),
         )
+
+        // Start-early: kick off the full external load without blocking. list(),
+        // trigger(), MCP init and Provider's background merge join this same
+        // cached computation (await-late); listFast() joins only the file
+        // phase. Failures surface via publishPluginError/logError inside the
+        // cached effects, so the forked fiber can neither fail boot nor leak
+        // an unhandled rejection.
+        yield* deferredExternal.pipe(Effect.forkScoped)
 
         const hookMap = new Map<string, Function[]>()
         const unsubscribe = yield* events.listen((event) => {
@@ -350,7 +402,7 @@ export const layer = Layer.effect(
           ),
         )
 
-        return { hooks, hookMap, deferredExternal }
+        return { hooks, hookMap, deferredExternal, externalFiles, internal, fileHooks }
       }),
     )
 
@@ -388,12 +440,22 @@ export const layer = Layer.effect(
       return s.hooks
     })
 
-    const init = Effect.fn("Plugin.init")(function* () {
+    const listFast = Effect.fn("Plugin.listFast")(function* () {
       const s = yield* InstanceState.get(state)
-      yield* s.deferredExternal
+      yield* s.externalFiles
+      return [...s.internal, ...s.fileHooks]
     })
 
-    return Service.of({ trigger, list, init })
+    const init = Effect.fn("Plugin.init")(function* () {
+      // Fast ensure only: internal plugins load synchronously in the state
+      // factory and external loading was kicked off there. Never await
+      // deferredExternal here — that npm resolve/verify + dynamic import cost
+      // stays off the boot critical path. Consumers needing the full list
+      // await it via list()/trigger().
+      yield* InstanceState.get(state).pipe(Effect.asVoid)
+    })
+
+    return Service.of({ trigger, list, listFast, init })
   }),
 )
 

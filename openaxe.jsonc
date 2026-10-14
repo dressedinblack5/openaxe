@@ -12,6 +12,22 @@
       "mode": "subagent",
     },
   },
+  "provider": {
+    "llama-cpp": {
+      "name": "llama.cpp (local)",
+      "api": "@ai-sdk/openai-compatible",
+      "options": {
+        "baseURL": "http://localhost:8081/v1"
+      },
+      "models": {
+        "models/qwen2.5-coder-7b-q4_k_m.gguf": {
+          "name": "Qwen2.5-Coder 7B Q4_K_M",
+          "family": "qwen2.5-coder",
+          "tool_call": false
+        }
+      }
+    }
+  },
   "experimental": {
     "learning": {
       "review": true,

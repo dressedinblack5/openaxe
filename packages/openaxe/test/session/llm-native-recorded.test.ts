@@ -269,6 +269,7 @@ const testPluginLayer = Layer.effect(
     Plugin.Service.of({
       trigger: <Output>(_name: unknown, _input: unknown, output: Output) => Effect.succeed(output),
       list: () => Effect.succeed([] as never[]),
+      listFast: () => Effect.succeed([] as never[]),
       init: () => Effect.void,
     }),
   ),
