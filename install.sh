@@ -111,11 +111,6 @@ if [ "$PLATFORM" = "windows" ]; then
     echo "This release is incomplete. Check https://github.com/$REPO/releases"
     exit 1
   fi
-  if [ ! -f "$BIN_DIR/tiktoken_bg.wasm" ]; then
-    echo "Error: tiktoken_bg.wasm not found after extraction."
-    echo "This release is incomplete. Check https://github.com/$REPO/releases"
-    exit 1
-  fi
   SYSROOT="$(cmd //c "echo %SystemRoot%" 2>/dev/null | tr -d '\r')"
   if [ -z "$SYSROOT" ]; then SYSROOT="C:/Windows"; fi
   if [ ! -f "$SYSROOT/System32/vcruntime140.dll" ] || [ ! -f "$SYSROOT/System32/msvcp140.dll" ]; then
