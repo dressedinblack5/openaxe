@@ -6,6 +6,9 @@ import { Provider } from "@/provider/provider"
 import { ProviderV2 } from "@opencode-ai/core/provider"
 import { ModelV2 } from "@opencode-ai/core/model"
 import { FSUtil } from "@opencode-ai/core/fs-util"
+import { InstallationVersion } from "@opencode-ai/core/installation/version"
+import { InstanceRef } from "@/effect/instance-ref"
+import { RuntimeFlags } from "@/effect/runtime-flags"
 import path from "path"
 import { Global } from "@opencode-ai/core/global"
 import { GateService, GateServiceStub, decideLearnable, DEFAULT_GATE_MODEL_PATH } from "./gate"
@@ -74,6 +77,12 @@ export const layer = Layer.effect(
       }
       const provider = providerOpt.value
 
+      // opencode's free-tier gate only serves OpenCode-client requests; mirror
+      // the headers llm/request.ts adds for the main agent path (else 403).
+      const flagsOpt = yield* Effect.serviceOption(RuntimeFlags.Service)
+      const client = Option.isSome(flagsOpt) ? flagsOpt.value.client : "cli"
+      const opencodeProjectID = (yield* InstanceRef)?.project.id
+
       const systemPrompt = `You are a learning agent. Analyze the conversation turn below and identify if anything should be remembered for future interactions.
 
 Determine if:
@@ -135,6 +144,16 @@ If nothing worth learning, return empty arrays.`
           const modelID = ModelV2.ID.make(candidate.model)
           yield* Effect.logInfo("learning: review started", { providerID, modelID })
 
+          const headers: Record<string, string> = providerID.startsWith("opencode")
+            ? {
+                ...(opencodeProjectID ? { "x-opencode-project": opencodeProjectID } : {}),
+                "x-opencode-session": input.sessionID,
+                "x-opencode-request": input.sessionID,
+                "x-opencode-client": client,
+                "User-Agent": `opencode/${InstallationVersion}`,
+              }
+            : {}
+
           const model = yield* provider.getModel(providerID, modelID).pipe(
             Effect.tapError(() => Effect.logWarning("learning: model not found", { providerID, modelID })),
             Effect.catch(() => Effect.succeed(undefined)),
@@ -153,6 +172,7 @@ If nothing worth learning, return empty arrays.`
               system: systemPrompt,
               prompt: `User:\n${input.userMessage}\n\nAssistant:\n${input.assistantMessage}`,
               temperature: 0.1,
+              headers,
             }),
           ).pipe(
             Effect.timeout("30 seconds"),

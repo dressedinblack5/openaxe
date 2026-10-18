@@ -23,6 +23,7 @@ import { DigitalOceanAuthPlugin } from "./digitalocean"
 import { XaiAuthPlugin } from "./xai"
 import { PiiGatePlugin } from "./pii-gate"
 import { SnowflakeCortexAuthPlugin } from "./snowflake-cortex"
+import { OpencodeAuthPlugin } from "./opencode-auth"
 import { Effect, Layer, Context } from "effect"
 import { HttpRouter } from "effect/unstable/http"
 import { EffectBridge } from "@/effect/bridge"
@@ -88,6 +89,7 @@ function internalPlugins(flags: RuntimeFlags.Info): PluginInstance[] {
     SnowflakeCortexAuthPlugin,
     XaiAuthPlugin,
     PiiGatePlugin,
+    OpencodeAuthPlugin,
   ]
 }
 
