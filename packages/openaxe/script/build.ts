@@ -12,15 +12,82 @@ const dir = path.resolve(__dirname, "..")
 
 process.chdir(dir)
 
+const skipInstall = process.argv.includes("--skip-install")
+const cleanFlag = process.argv.includes("--clean")
+const rootLockfile = path.resolve(dir, "../../bun.lock")
+const installStamp = path.resolve(dir, "node_modules/.openaxe-build-install-stamp")
+const nativeInstallEnv = "OPENAXE_BUILD_NATIVE_INSTALL"
+
+async function nativeInstallsUpToDate(): Promise<boolean> {
+  // A lock hash alone is not enough: a later plain `bun install` relinks the
+  // isolated layout and drops the foreign-platform packages.
+  if (!fs.existsSync(path.resolve(dir, "../../node_modules/@opentui/core-win32-x64"))) return false
+  try {
+    const stamp = (await Bun.file(installStamp).text()).trim()
+    return stamp === Bun.hash(await Bun.file(rootLockfile).text()).toString()
+  } catch {
+    return false
+  }
+}
+
+async function markNativeInstallsUpToDate(): Promise<void> {
+  try {
+    await Bun.write(installStamp, Bun.hash(await Bun.file(rootLockfile).text()).toString())
+  } catch {
+    // best-effort: a missing stamp just means installs run next time
+  }
+}
+
+if (!skipInstall && !(await nativeInstallsUpToDate())) {
+  // Install every platform's optional native packages hoisted at the workspace
+  // root so cross-target builds can copy their libs. Keep the output quiet on
+  // success; surface it only when the install actually fails.
+  const install = Bun.spawnSync({
+    cmd: [
+      process.execPath,
+      "install",
+      "--linker",
+      "hoisted",
+      "--ignore-scripts",
+      "--os=*",
+      "--cpu=*",
+      "--libc=*",
+    ],
+    cwd: path.resolve(dir, "../.."),
+    stdout: "pipe",
+    stderr: "pipe",
+  })
+  if (install.exitCode !== 0) {
+    process.stderr.write(install.stderr)
+    process.stderr.write(install.stdout)
+    process.exit(install.exitCode ?? 1)
+  }
+  await markNativeInstallsUpToDate()
+  if (!process.env[nativeInstallEnv]) {
+    // Relinking replaces node_modules underneath this process, so packages
+    // already imported above (the Solid transform plugin) and Bun's cached
+    // resolution point at the old tree. Restart once against the fresh layout.
+    const child = Bun.spawnSync({
+      cmd: [process.execPath, __filename, ...process.argv.slice(2)],
+      cwd: dir,
+      env: { ...process.env, [nativeInstallEnv]: "1" },
+      stdin: "inherit",
+      stdout: "inherit",
+      stderr: "inherit",
+    })
+    process.exit(child.exitCode ?? 1)
+  }
+}
+
+// Imported dynamically: the module logs a banner on evaluation, so defer it
+// until after the install preflight (and its possible re-exec).
+const { Script } = await import("@opencode-ai/script")
 const generated = await import("./generate.ts")
 
-import { Script } from "@opencode-ai/script"
 import pkg from "../package.json"
 
 const singleFlag = process.argv.includes("--single")
 const baselineFlag = process.argv.includes("--baseline")
-const skipInstall = process.argv.includes("--skip-install")
-const cleanFlag = process.argv.includes("--clean")
 const sourcemapsFlag = process.argv.includes("--sourcemaps")
 const plugin = createSolidTransformPlugin()
 const skipEmbedWebUi = process.argv.includes("--skip-embed-web-ui")
@@ -157,8 +224,6 @@ if (targetsEnv) {
 // unchanged. `--clean` restores the old full-wipe behavior. The cache stays
 // correct because every build input participates in the mtime/hash check.
 const buildInputs = ["package.json", "tsconfig.json", "script/build.ts", "script/generate.ts", "src"]
-const rootLockfile = path.resolve(dir, "../../bun.lock")
-const installStamp = path.resolve(dir, "node_modules/.openaxe-build-install-stamp")
 
 async function newestInputMtime(): Promise<number> {
   let newest = 0
@@ -183,35 +248,12 @@ async function newestInputMtime(): Promise<number> {
   return newest
 }
 
-async function nativeInstallsUpToDate(): Promise<boolean> {
-  try {
-    const stamp = (await Bun.file(installStamp).text()).trim()
-    return stamp === Bun.hash(await Bun.file(rootLockfile).text()).toString()
-  } catch {
-    return false
-  }
-}
-
-async function markNativeInstallsUpToDate(): Promise<void> {
-  try {
-    await Bun.write(installStamp, Bun.hash(await Bun.file(rootLockfile).text()).toString())
-  } catch {
-    // best-effort: a missing stamp just means installs run next time
-  }
-}
-
 if (cleanFlag) await $`rm -rf dist`
 await $`mkdir -p ${dir}/bin`
 
 const inputMtime = await newestInputMtime()
 
 const binaries: Record<string, string> = {}
-if (!skipInstall && !(await nativeInstallsUpToDate())) {
-  await $`bun install --linker hoisted --ignore-scripts --os="*" --cpu="*" @opentui/core@${pkg.dependencies["@opentui/core"]}`
-  await $`bun install --linker hoisted --ignore-scripts --os="*" --cpu="*" @parcel/watcher@${pkg.dependencies["@parcel/watcher"]}`
-  await $`bun install --linker hoisted --ignore-scripts --os="*" --cpu="*" @ff-labs/fff-bun@${pkg.dependencies["@ff-labs/fff-bun"]}`
-  await markNativeInstallsUpToDate()
-}
 
 function distName(item: (typeof allTargets)[number]) {
   return [
@@ -250,6 +292,10 @@ function nativeLibName(os: string) {
 }
 function nativeCopyDir(item: (typeof allTargets)[number]) {
   return `dist/${distName(item)}/bin`
+}
+
+function nativePackageFile(platformPkg: string, file: string) {
+  return path.resolve(dir, `../../node_modules/${platformPkg}/${file}`)
 }
 
 for (const item of targets) {
@@ -325,13 +371,7 @@ for (const item of targets) {
 
   try {
     const libName = nativeLibName(item.os)
-    // Resolve from hoisted node_modules (same pattern as parser.worker.js);
-    // the bun install cache path is unreliable on Windows (invalid /C:/ prefix,
-    // version-mismatched cache keys).
-    const platformPkg = `@opentui/core-${platformSuffix(item)}`
-    const localLib = path.resolve(dir, `node_modules/${platformPkg}/${libName}`)
-    const rootLib = path.resolve(dir, `../../node_modules/${platformPkg}/${libName}`)
-    const src = fs.realpathSync(fs.existsSync(localLib) ? localLib : rootLib)
+    const src = nativePackageFile(`@opentui/core-${platformSuffix(item)}`, libName)
     const dst = `${nativeCopyDir(item)}/${libName}`
     await $`cp ${src} ${dst}`
     // Copy alongside the repo's bin/openaxe so bun link global install
@@ -340,7 +380,8 @@ for (const item of targets) {
       await $`cp ${src} ${dir}/bin/${libName}`
     }
   } catch {
-    console.warn(`  warning: could not copy native lib for ${name}`)
+    // Best-effort: platforms without a published native package (for example
+    // sqlite-vec on windows-arm64) are skipped without noisy build output.
   }
 
   // Copy vec0 native extension next to binary for sqlite-vec embeddings; the
@@ -348,15 +389,13 @@ for (const item of targets) {
   try {
     const vec0Name = item.os === "win32" ? "vec0.dll" : item.os === "darwin" ? "vec0.dylib" : "vec0.so"
     const platformPkg = `sqlite-vec-${item.os === "win32" ? "windows" : item.os}-${item.arch}`
-    const localVec = path.resolve(dir, `node_modules/${platformPkg}/${vec0Name}`)
-    const rootVec = path.resolve(dir, `../../node_modules/${platformPkg}/${vec0Name}`)
-    const src = fs.realpathSync(fs.existsSync(localVec) ? localVec : rootVec)
+    const src = nativePackageFile(platformPkg, vec0Name)
     await $`cp ${src} ${nativeCopyDir(item)}/${vec0Name}`
     if (item.os === process.platform && item.arch === process.arch && !item.abi) {
       await $`cp ${src} ${dir}/bin/${vec0Name}`
     }
   } catch {
-    console.warn(`  warning: could not copy vec0 for ${name}`)
+    // Best-effort: see the native lib copy above.
   }
 
   await $`rm -rf ./dist/${name}/bin/tui`
