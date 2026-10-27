@@ -57,7 +57,10 @@ if (process.platform !== "win32")
     "plugin-registered agents appear in Agent.list",
     () =>
       Effect.gen(function* () {
-        yield* Plugin.Service.use((p) => p.init())
+        const plugin = yield* Plugin.Service
+        yield* plugin.init()
+        // init() deliberately loads external plugins in the background; listFast() awaits file plugins.
+        yield* plugin.listFast()
         const agents = yield* Agent.use.list()
         const added = agents.find((agent) => agent.name === PLUGIN_AGENT.name)
         expect(added?.description).toBe(PLUGIN_AGENT.description)

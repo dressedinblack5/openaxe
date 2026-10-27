@@ -112,6 +112,8 @@ describe("plugin.workspace", () => {
 
         const plugin = yield* Plugin.Service
         yield* plugin.init()
+        // init() deliberately loads external plugins in the background; listFast() awaits file plugins.
+        yield* plugin.listFast()
         const workspace = yield* Workspace.Service
         const ctx = yield* InstanceState.context
         const info = yield* workspace.create({

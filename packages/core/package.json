@@ -116,7 +116,7 @@
     "typescript": "5.8.2",
     "venice-ai-sdk-provider": "2.0.2",
     "xdg-basedir": "5.1.0",
-    "zod": "4.1.8"
+    "zod": "4.6.7"
   },
   "overrides": {
     "drizzle-orm": "1.0.0-rc.2"

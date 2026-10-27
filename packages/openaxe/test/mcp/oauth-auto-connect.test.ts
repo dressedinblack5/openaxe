@@ -131,6 +131,7 @@ beforeEach(() => {
 const { MCP } = await import("../../src/mcp/index")
 const { EventV2Bridge } = await import("../../src/event-v2-bridge")
 const { Config } = await import("../../src/config/config")
+const { Plugin } = await import("../../src/plugin")
 const { McpAuth } = await import("../../src/mcp/auth")
 const { McpOAuthProvider } = await import("../../src/mcp/oauth-provider")
 const { FSUtil } = await import("@opencode-ai/core/fs-util")
@@ -142,6 +143,7 @@ const mcpTest = testEffect(
       Layer.provide(McpAuth.defaultLayer),
       Layer.provideMerge(EventV2Bridge.defaultLayer),
       Layer.provide(Config.defaultLayer),
+      Layer.provide(Plugin.defaultLayer),
       Layer.provide(CrossSpawnSpawner.defaultLayer),
       Layer.provide(FSUtil.defaultLayer),
     ),

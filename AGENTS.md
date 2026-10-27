@@ -6,7 +6,7 @@
 
 ## OVERVIEW
 
-Monorepo for **openaxe** — a lean TUI/CLI AI coding assistant built on Effect v4, with 13 packages, ~4,440 files, and 385K lines of TypeScript. Security-first, zero Electron, 52% fewer packages than upstream.
+Monorepo for **openaxe** — a lean TUI/CLI AI coding assistant built on Effect v4, with 15 packages, ~2,530 files, and 386K lines of TypeScript. Security-first, zero Electron.
 
 **Core stack:** TypeScript (Bun), Effect v4, OpenTUI (SolidJS), Drizzle ORM + SQLite.
 
@@ -19,7 +19,7 @@ Monorepo for **openaxe** — a lean TUI/CLI AI coding assistant built on Effect 
 │   ├── core/              Session/agent/project/tool orchestration, DB, permissions [AGENTS.md]
 │   ├── llm/               LLM integrations — 15+ providers, 6 protocol adapters [AGENTS.md]
 │   ├── tui/               SolidJS terminal UI via OpenTUI [AGENTS.md]
-│   ├── ui/                Shared SolidJS component library (1558 files)
+│   ├── ui/                Shared SolidJS component library (290 files)
 │   ├── server/            HTTP server and API
 │   ├── plugin/            Plugin system — tool, TUI, effect, promise entry points
 │   ├── schema/            Data validation schemas (Effect)
@@ -27,6 +27,8 @@ Monorepo for **openaxe** — a lean TUI/CLI AI coding assistant built on Effect 
 │   ├── cli/               Alternative Effect-runtime CLI
 │   ├── effect-drizzle-sqlite/  SQLite layer — Drizzle ORM + Effect [AGENTS.md]
 │   ├── http-recorder/     Record/replay HTTP for testing [AGENTS.md]
+│   ├── context/           System context algebra and producers
+│   ├── tool/              Tool implementations and adapters
 │   └── script/            Utility package
 └── AGENTS.md / AGENTS.md (package-level per subdir)
 

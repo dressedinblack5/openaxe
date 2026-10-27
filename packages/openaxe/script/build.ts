@@ -295,7 +295,12 @@ function nativeCopyDir(item: (typeof allTargets)[number]) {
 }
 
 function nativePackageFile(platformPkg: string, file: string) {
-  return path.resolve(dir, `../../node_modules/${platformPkg}/${file}`)
+  const hoisted = path.resolve(dir, `../../node_modules/${platformPkg}/${file}`)
+  if (fs.existsSync(hoisted)) return hoisted
+  // bun leaves optional platform packages unhoisted when their parent is deduped into the store
+  const store = path.resolve(dir, "../../node_modules/.bun")
+  const entry = fs.readdirSync(store).find((name) => name.startsWith(`${platformPkg.replace("/", "+")}@`))
+  return entry ? path.resolve(store, entry, "node_modules", platformPkg, file) : hoisted
 }
 
 for (const item of targets) {

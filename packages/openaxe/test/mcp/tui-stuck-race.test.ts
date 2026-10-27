@@ -165,7 +165,8 @@ describe("mcp tui-stuck race", () => {
           // (github ships disabled from default config — same as lifecycle.test.ts.)
           const first = yield* mcp.status()
           const tFirst = Date.now()
-          expect(Object.keys(first).sort()).toEqual(["github", "race-s1"])
+          // testEffectShared shares the process memoMap, so other test files' servers can appear; assert ours only.
+          expect(Object.keys(first)).toEqual(expect.arrayContaining(["github", "race-s1"]))
           expect(first["github"]).toEqual({ status: "disabled" })
           expect(first["race-s1"]).toEqual({ status: "connected" })
           // (b) Stuck-at-1 precondition: settled (nothing pending) while merge in flight.
@@ -192,8 +193,6 @@ describe("mcp tui-stuck race", () => {
           const recovered = yield* pollWithTimeout(
             Effect.gen(function* () {
               const current = yield* mcp.status()
-              const keys = Object.keys(current)
-              if (keys.length !== RACE_SERVERS.length + 1) return undefined
               if (current["github"]?.status !== "disabled") return undefined
               if (!RACE_SERVERS.every((key) => current[key]?.status === "connected")) return undefined
               return current
@@ -202,7 +201,7 @@ describe("mcp tui-stuck race", () => {
             "10 seconds",
           )
           const tRecovered = Date.now()
-          expect(Object.keys(recovered).sort()).toEqual(["github", ...RACE_SERVERS])
+          expect(Object.keys(recovered)).toEqual(expect.arrayContaining(["github", ...RACE_SERVERS]))
           // (d) Every fresh pending→connected transition published exactly once:
           // 1 (race-s1 on S1) + 6 (all servers fresh on rebuilt S2, race-s1 included).
           // Re-status calls never re-publish for already-connected servers.

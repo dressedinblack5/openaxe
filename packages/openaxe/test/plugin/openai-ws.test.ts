@@ -48,7 +48,7 @@ describe("plugin.openai.ws", () => {
         url: server.wsUrl,
         headers: {},
       }),
-    ).rejects.toThrow("Expected 101 status code")
+    ).rejects.toThrow(/401/)
   })
 
   test("enforces websocket send idle timeout", async () => {
