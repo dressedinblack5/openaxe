@@ -153,6 +153,22 @@ function copyBinary(source, target) {
     fs.copyFileSync(source, target)
   }
   fs.chmodSync(target, 0o755)
+  copyNativeLibs(path.dirname(source), path.dirname(target))
+}
+
+// The compiled binary loads libopentui/vec0 from dirname(process.execPath), so the
+// platform package's sibling libs must land next to the installed binary too.
+function copyNativeLibs(sourceDir, targetDir) {
+  for (const file of fs.readdirSync(sourceDir)) {
+    if (!/^(libopentui\.|opentui\.dll$|vec0\.)/.test(file)) continue
+    const to = path.join(targetDir, file)
+    if (fs.existsSync(to)) fs.unlinkSync(to)
+    try {
+      fs.linkSync(path.join(sourceDir, file), to)
+    } catch {
+      fs.copyFileSync(path.join(sourceDir, file), to)
+    }
+  }
 }
 
 function verifyBinary() {
