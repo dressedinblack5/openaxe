@@ -18,6 +18,7 @@ ts-dist
 **/.omo
 .omo/
 .opencode/
+.openaxe/
 .codegraph
 /result
 refs
