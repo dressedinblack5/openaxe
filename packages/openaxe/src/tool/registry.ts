@@ -150,7 +150,14 @@ export const layer = Layer.effect(
           const entries = Object.entries(args)
           const allZod = entries.every((entry) => isZodType(entry[1]))
           const zodParams = allZod ? z.object(args) : undefined
-          const jsonSchema = zodParams ? zodJsonSchema(zodParams) : legacyJsonSchema(entries)
+          // Plugin schemas are authored against the plugin's own Zod copy, which is
+          // frequently a different instance/version than the host's. JSON Schema
+          // conversion is identity-sensitive, so a foreign schema can throw here.
+          // Degrade that tool's advertised schema instead of failing the whole
+          // session: execution-time validation still runs through `zodParams`.
+          const jsonSchema = zodParams
+            ? (zodJsonSchema(zodParams) ?? permissiveObjectSchema(id))
+            : legacyJsonSchema(entries)
           const parameters = zodParams
             ? Schema.declare<unknown>((u): u is unknown => zodParams.safeParse(u).success)
             : Schema.Unknown
@@ -463,7 +470,10 @@ function isJsonSchemaDefinition(value: unknown): value is JSONSchema7Definition 
 
 function legacyJsonSchema(entries: [string, unknown][]): JSONSchema7 {
   const properties = Object.fromEntries(
-    entries.filter((entry): entry is [string, JSONSchema7Definition] => isJsonSchemaDefinition(entry[1])),
+    entries.filter(
+      (entry): entry is [string, JSONSchema7Definition] =>
+        !isZodType(entry[1]) && isJsonSchemaDefinition(entry[1]),
+    ),
   )
   return {
     type: "object",
@@ -472,13 +482,135 @@ function legacyJsonSchema(entries: [string, unknown][]): JSONSchema7 {
   }
 }
 
-function zodJsonSchema(schema: z.ZodType): JSONSchema7 {
-  const result = normalizeZodJsonSchema(z.toJSONSchema(schema, { io: "input", metadata: zodMetadataRegistry(schema) }))
-  if (!isJsonSchemaObject(result)) throw new Error("plugin tool Zod schema produced a non-object JSON Schema")
-  const { $defs, ...rest } = result
-  return (
-    $defs && isJsonSchemaObject($defs) ? { ...rest, definitions: $defs as JSONSchema7["definitions"] } : rest
-  ) as JSONSchema7
+function zodJsonSchema(schema: z.ZodType): JSONSchema7 | undefined {
+  // Metadata-aware conversion inherits descriptions from `.describe()`/`.meta()`.
+  // It is also the most identity-sensitive path, so retry without it before
+  // falling back to walking the definition graph directly: plugin schemas are
+  // authored against the plugin's own Zod copy, which may be a different version
+  // than the host's, and version-coupled conversion must never kill a session.
+  for (const options of [{ io: "input" as const, metadata: zodMetadataRegistry(schema) }, { io: "input" as const }]) {
+    try {
+      const result = normalizeZodJsonSchema(z.toJSONSchema(schema, options))
+      if (!isJsonSchemaObject(result)) continue
+      const { $defs, ...rest } = result
+      return (
+        $defs && isJsonSchemaObject($defs) ? { ...rest, definitions: $defs as JSONSchema7["definitions"] } : rest
+      ) as JSONSchema7
+    } catch {
+      // try the next conversion mode
+    }
+  }
+  const fallback = zodDefJsonSchema(schema)
+  return fallback && isJsonSchemaObject(fallback) ? (fallback as JSONSchema7) : undefined
+}
+
+type ZodDef = { readonly type?: string; readonly [key: string]: unknown }
+
+function zodInternals(value: unknown) {
+  if (typeof value !== "object" || value === null) return undefined
+  return (value as { _zod?: { def?: ZodDef; optin?: string } })._zod
+}
+
+function withDescription(schema: JSONSchema7Definition | undefined, value: unknown) {
+  if (!schema || typeof schema !== "object") return schema
+  const description = (value as { description?: unknown }).description
+  return typeof description === "string" ? ({ ...schema, description } as JSONSchema7Definition) : schema
+}
+
+// Version-tolerant JSON Schema projection used only when the host Zod build
+// cannot convert a plugin schema. Reads `_zod.def`, which is stable across Zod 4
+// releases, so a plugin bundling a different Zod version still advertises usable
+// arguments to the model instead of crashing the registry.
+function zodDefJsonSchema(value: unknown, depth = 0): JSONSchema7Definition | undefined {
+  const def = zodInternals(value)?.def
+  if (!def || depth > 10) return undefined
+
+  const child = (key: string) => zodDefJsonSchema(def[key], depth + 1)
+  const described = (schema: Record<string, unknown>) =>
+    withDescription(schema as JSONSchema7Definition, value)
+
+  switch (def.type) {
+    case "string":
+      return described({ type: "string" })
+    case "number":
+      return described({ type: "number" })
+    case "bigint":
+      return described({ type: "integer" })
+    case "boolean":
+      return described({ type: "boolean" })
+    case "date":
+      return described({ type: "string", format: "date-time" })
+    case "literal": {
+      const values = Array.isArray(def.values) ? def.values : []
+      return described(values.length === 1 ? { const: values[0] } : { enum: values })
+    }
+    case "enum": {
+      const values = Array.isArray(def.entries)
+        ? def.entries
+        : typeof def.entries === "object" && def.entries !== null
+          ? Object.values(def.entries)
+          : []
+      return described({ enum: values })
+    }
+    // Wrappers keep the description that `.optional().describe(...)` puts on the
+    // wrapper itself, not on the inner schema.
+    case "optional":
+    case "nonoptional":
+    case "default":
+    case "prefault":
+    case "readonly":
+    case "catch":
+      return withDescription(child("innerType"), value)
+    case "nullable": {
+      const inner = child("innerType")
+      return described({ anyOf: inner ? [inner, { type: "null" }] : [{ type: "null" }] })
+    }
+    case "array": {
+      const items = child("element")
+      return described({ type: "array", ...(items ? { items } : {}) })
+    }
+    case "object": {
+      const shape = typeof def.shape === "object" && def.shape !== null ? (def.shape as Record<string, unknown>) : {}
+      const properties = Object.fromEntries(
+        Object.entries(shape).flatMap(([key, item]) => {
+          const property = zodDefJsonSchema(item, depth + 1)
+          return property ? [[key, property] as const] : []
+        }),
+      )
+      const required = Object.entries(shape)
+        .filter(([, item]) => zodInternals(item)?.optin !== "optional")
+        .map(([key]) => key)
+      return described({ type: "object", properties, ...(required.length > 0 ? { required } : {}) })
+    }
+    case "union":
+    case "tuple": {
+      const items = def.type === "union" ? def.options : def.items
+      const schemas = Array.isArray(items)
+        ? items.flatMap((item) => {
+            const schema = zodDefJsonSchema(item, depth + 1)
+            return schema ? [schema] : []
+          })
+        : []
+      if (schemas.length === 0) return described({})
+      return described(def.type === "union" ? { anyOf: schemas } : { type: "array", items: schemas })
+    }
+    case "record": {
+      const values = child("valueType")
+      return described({ type: "object", additionalProperties: values ?? true })
+    }
+    case "any":
+    case "unknown":
+      return {}
+    default:
+      return undefined
+  }
+}
+
+function permissiveObjectSchema(id: string): JSONSchema7 {
+  console.error(
+    `[tool.registry] could not convert Zod args for plugin tool "${id}" with the host Zod build; advertising an empty object schema`,
+  )
+  return { type: "object", properties: {} }
 }
 
 function zodMetadataRegistry(schema: z.ZodType) {
