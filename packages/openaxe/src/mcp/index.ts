@@ -28,7 +28,7 @@ import { McpAuth } from "./auth"
 import { EventV2Bridge } from "@/event-v2-bridge"
 import { TuiEvent } from "@/server/tui-event"
 
-import { Cause, Effect, Exit, Layer, Option, Context, Schema, Scope, Stream } from "effect"
+import { Cause, Effect, Exit, Layer, Option, Context, Schema, Stream } from "effect"
 
 import { EffectBridge } from "@/effect/bridge"
 import { InstanceState } from "@/effect/instance-state"
@@ -228,7 +228,6 @@ export const layer = Layer.effect(
     const auth = yield* McpAuth.Service
     const events = yield* EventV2Bridge.Service
     const plugin = yield* Plugin.Service
-    const scope = yield* Scope.Scope
 
     type Transport = StdioClientTransport | StreamableHTTPClientTransport | SSEClientTransport
 
@@ -828,11 +827,9 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
     }
 
     const tools = Effect.fn("MCP.tools")(function* () {
+      // Must await: a forked connect leaves the first turn of a cold process with no tools.
+      yield* connectAll().pipe(Effect.ignore)
       const s = yield* InstanceState.get(state)
-      // Serve cached defs immediately; pending servers reconnect in the
-      // background (per-server timeout still applies) so a slow server never
-      // blocks tool listing. Fresh defs land via connectOne + watch.
-      yield* connectAll().pipe(Effect.ignore, Effect.forkIn(scope))
       const result: Record<string, Tool> = {}
 
       const cfg = yield* cfgSvc.get()
