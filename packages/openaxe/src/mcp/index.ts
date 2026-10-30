@@ -28,7 +28,7 @@ import { McpAuth } from "./auth"
 import { EventV2Bridge } from "@/event-v2-bridge"
 import { TuiEvent } from "@/server/tui-event"
 
-import { Cause, Effect, Exit, Layer, Option, Context, Schema, Stream } from "effect"
+import { Cause, Effect, Exit, Layer, Option, Context, Schema, Scope, Stream } from "effect"
 
 import { EffectBridge } from "@/effect/bridge"
 import { InstanceState } from "@/effect/instance-state"
@@ -185,6 +185,7 @@ export interface ServerInstructions {
 }
 
 export interface Interface {
+  readonly init: () => Effect.Effect<void>
   readonly status: () => Effect.Effect<Record<string, Status>>
   readonly clients: () => Effect.Effect<Record<string, MCPClient>>
   readonly instructions: () => Effect.Effect<ServerInstructions[]>
@@ -228,6 +229,7 @@ export const layer = Layer.effect(
     const auth = yield* McpAuth.Service
     const events = yield* EventV2Bridge.Service
     const plugin = yield* Plugin.Service
+    const scope = yield* Scope.Scope
 
     type Transport = StdioClientTransport | StreamableHTTPClientTransport | SSEClientTransport
 
@@ -1134,7 +1136,14 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
       return expired ? "expired" : "authenticated"
     })
 
+    // Warm connections during bootstrap so the first prompt does not pay the
+    // connect cost. Forked: a slow or unreachable server must not block startup.
+    const init = Effect.fn("MCP.init")(function* () {
+      yield* Effect.forkIn(connectAll().pipe(Effect.ignore), scope)
+    })
+
     return Service.of({
+      init,
       status,
       clients,
       instructions,

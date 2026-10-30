@@ -10,6 +10,7 @@ import { ShareNext } from "@/share/share-next"
 import { Effect, Layer } from "effect"
 import { Config } from "@/config/config"
 import { Provider } from "../provider/provider"
+import { MCP } from "../mcp"
 import { Service } from "./bootstrap-service"
 import { mark } from "@/cli/startup-timing"
 
@@ -27,6 +28,7 @@ export const layer = Layer.effect(
     const snapshot = yield* Snapshot.Service
     const vcs = yield* Vcs.Service
     const provider = yield* Provider.Service
+    const mcp = yield* MCP.Service
 
     const run = Effect.gen(function* () {
       const ctx = yield* InstanceState.context
@@ -60,6 +62,7 @@ export const layer = Layer.effect(
           ["shareNext", shareNext],
           ["format", format],
           ["vcs", vcs],
+          ["mcp", mcp],
           ["snapshot", snapshot],
           ["project", project],
         ] as const,
@@ -81,6 +84,7 @@ export const defaultLayer: Layer.Layer<Service> = layer.pipe(
     Config.defaultLayer,
     Format.defaultLayer,
     LSP.defaultLayer,
+    MCP.defaultLayer,
     Plugin.defaultLayer,
     Project.defaultLayer,
     ShareNext.defaultLayer,
@@ -94,6 +98,7 @@ export const node = LayerNode.make(layer, [
   Config.node,
   Format.node,
   LSP.node,
+  MCP.node,
   Plugin.node,
   Project.node,
   ShareNext.node,

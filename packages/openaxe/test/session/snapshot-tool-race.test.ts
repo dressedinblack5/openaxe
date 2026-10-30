@@ -37,6 +37,7 @@ import { NodeFileSystem } from "@effect/platform-node"
 const mcp = Layer.succeed(
   MCP.Service,
   MCP.Service.of({
+    init: () => Effect.void,
     status: () => Effect.succeed({}),
     clients: () => Effect.succeed({}),
     instructions: () => Effect.succeed([]),
