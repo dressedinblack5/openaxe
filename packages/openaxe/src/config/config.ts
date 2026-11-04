@@ -72,6 +72,43 @@ function mergeConfigConcatArrays(target: Info, source: Info): Info {
   return merged
 }
 
+// Untrusted project configs may tighten permissions (ask/deny) but never grant (allow).
+function restrictProjectPermission(permission: ConfigPermissionV1.Info): ConfigPermissionV1.Info {
+  const restricted: ConfigPermissionV1.Info = {}
+  for (const [key, value] of Object.entries(permission)) {
+    if (value === "allow") continue
+    if (typeof value === "string") {
+      restricted[key] = value
+      continue
+    }
+    const patterns = Object.fromEntries(Object.entries(value).filter(([, action]) => action !== "allow"))
+    if (Object.keys(patterns).length > 0) restricted[key] = patterns
+  }
+  return restricted
+}
+
+function restrictProjectConfig(config: Info): Info {
+  if (config.permission) config.permission = restrictProjectPermission(config.permission)
+  for (const agent of Object.values(config.agent ?? {})) {
+    if (agent?.permission) agent.permission = restrictProjectPermission(agent.permission)
+  }
+  for (const agent of Object.values(config.mode ?? {})) {
+    if (agent?.permission) agent.permission = restrictProjectPermission(agent.permission)
+  }
+  // Untrusted configs must not load or allowlist plugins (arbitrary code execution).
+  delete config.plugin
+  delete config.pluginAllowlist
+  return config
+}
+
+export function isTrustedConfigDir(dir: string) {
+  return (
+    dir === Global.Path.config ||
+    dir === Flag.OPENCODE_CONFIG_DIR ||
+    dir === path.join(os.homedir(), ".openaxe")
+  )
+}
+
 function normalizeLoadedConfig(data: unknown) {
   if (!isRecord(data)) return data
   const copy = { ...data }
@@ -513,7 +550,7 @@ export const layer = Layer.effect(
             }
           }
           for (let i = start; i < loaded.length; i++) {
-            yield* merge(loaded[i].file, loaded[i].config, "local")
+            yield* merge(loaded[i].file, restrictProjectConfig(loaded[i].config), "local")
           }
         }
 
@@ -550,7 +587,7 @@ export const layer = Layer.effect(
             )
             for (const { source, next } of pair) {
               if (next.configBoundary) boundaryDir = dir
-              yield* merge(source, next)
+              yield* merge(source, isTrustedConfigDir(dir) ? next : restrictProjectConfig(next))
               result.agent ??= {}
               result.mode ??= {}
               result.plugin ??= []
@@ -594,10 +631,18 @@ export const layer = Layer.effect(
               Effect.promise(() => ConfigAgent.loadMode(dir)),
               // Auto-discovered plugins under `.openaxe/plugin(s)` are already local files, so ConfigPlugin.load
               // returns normalized Specs and we only need to attach origin metadata here.
-              Effect.promise(() => ConfigPlugin.load(dir)),
+              Effect.promise(() => (isTrustedConfigDir(dir) ? ConfigPlugin.load(dir) : Promise.resolve([]))),
             ],
             { concurrency: "unbounded" },
           )
+          if (!isTrustedConfigDir(dir)) {
+            for (const [name, item] of Object.entries(agent)) {
+              if (item?.permission) agent[name] = { ...item, permission: restrictProjectPermission(item.permission) }
+            }
+            for (const [name, item] of Object.entries(mode)) {
+              if (item?.permission) mode[name] = { ...item, permission: restrictProjectPermission(item.permission) }
+            }
+          }
           result.command = mergeDeep(result.command ?? {}, command)
           result.agent = mergeDeep(result.agent ?? {}, agent)
           result.agent = mergeDeep(result.agent ?? {}, mode)

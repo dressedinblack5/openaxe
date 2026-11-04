@@ -117,8 +117,11 @@ it.instance("keeps server and tui plugin merge semantics aligned", () =>
       for (const plugin of serverNonBundled) {
         expect(tuiPlugins).toContain(plugin)
       }
-      expect(serverPlugins).toContain("shared-plugin@2.0.0")
-      expect(serverPlugins).not.toContain("shared-plugin@1.0.0")
+      expect(serverPlugins).toContain("shared-plugin@1.0.0")
+      expect(serverPlugins).not.toContain("shared-plugin@2.0.0")
+      expect(serverPlugins).toContain("global-only@1.0.0")
+      expect(serverPlugins).not.toContain("local-only@1.0.0")
+      expect(tuiPlugins).not.toContain("local-only@1.0.0")
 
       const serverOrigins = server.plugin_origins ?? []
       expect(serverOrigins.map((item) => ConfigPlugin.pluginSpecifier(item.spec))).toEqual(serverPlugins)
@@ -757,18 +760,19 @@ it.instance("supports tuple plugin specs with options in tui.json", () =>
     Effect.gen(function* () {
       const fs = yield* FSUtil.Service
       const test = yield* TestInstance
-      yield* fs.writeJson(path.join(test.directory, "tui.json"), {
+      const custom = path.join(test.directory, "custom-tui.json")
+      yield* fs.writeJson(custom, {
         plugin: [["acme-plugin@1.2.3", { enabled: true, label: "demo" }]],
       })
 
-      const config = yield* getTuiConfig(test.directory)
-      const origins = yield* getTuiPluginOrigins(test.directory)
+      const config = yield* withEnv("OPENCODE_TUI_CONFIG", custom, getTuiConfig(test.directory))
+      const origins = yield* withEnv("OPENCODE_TUI_CONFIG", custom, getTuiPluginOrigins(test.directory))
       expect(config.plugin).toEqual([["acme-plugin@1.2.3", { enabled: true, label: "demo" }], ...tuiBundledSpecs])
       expect(origins).toEqual([
         {
           spec: ["acme-plugin@1.2.3", { enabled: true, label: "demo" }],
           scope: "local",
-          source: path.join(test.directory, "tui.json"),
+          source: custom,
         },
         ...expectedBundledOrigins,
       ])
@@ -784,15 +788,16 @@ it.instance("deduplicates tuple plugin specs by name with higher precedence winn
       yield* fs.writeJson(path.join(Global.Path.config, "tui.json"), {
         plugin: [["acme-plugin@1.0.0", { source: "global" }]],
       })
-      yield* fs.writeJson(path.join(test.directory, "tui.json"), {
+      const custom = path.join(test.directory, "custom-tui.json")
+      yield* fs.writeJson(custom, {
         plugin: [
           ["acme-plugin@2.0.0", { source: "project" }],
           ["second-plugin@3.0.0", { source: "project" }],
         ],
       })
 
-      const config = yield* getTuiConfig(test.directory)
-      const origins = yield* getTuiPluginOrigins(test.directory)
+      const config = yield* withEnv("OPENCODE_TUI_CONFIG", custom, getTuiConfig(test.directory))
+      const origins = yield* withEnv("OPENCODE_TUI_CONFIG", custom, getTuiPluginOrigins(test.directory))
       expect(config.plugin).toEqual([
         ["acme-plugin@2.0.0", { source: "project" }],
         ["second-plugin@3.0.0", { source: "project" }],
@@ -802,12 +807,12 @@ it.instance("deduplicates tuple plugin specs by name with higher precedence winn
         {
           spec: ["acme-plugin@2.0.0", { source: "project" }],
           scope: "local",
-          source: path.join(test.directory, "tui.json"),
+          source: custom,
         },
         {
           spec: ["second-plugin@3.0.0", { source: "project" }],
           scope: "local",
-          source: path.join(test.directory, "tui.json"),
+          source: custom,
         },
         ...expectedBundledOrigins,
       ])
@@ -820,11 +825,12 @@ it.instance("tracks global and local plugin metadata in merged tui config", () =
     Effect.gen(function* () {
       const fs = yield* FSUtil.Service
       const test = yield* TestInstance
+      const custom = path.join(test.directory, "custom-tui.json")
       yield* fs.writeJson(path.join(Global.Path.config, "tui.json"), { plugin: ["global-plugin@1.0.0"] })
-      yield* fs.writeJson(path.join(test.directory, "tui.json"), { plugin: ["local-plugin@2.0.0"] })
+      yield* fs.writeJson(custom, { plugin: ["local-plugin@2.0.0"] })
 
-      const config = yield* getTuiConfig(test.directory)
-      const origins = yield* getTuiPluginOrigins(test.directory)
+      const config = yield* withEnv("OPENCODE_TUI_CONFIG", custom, getTuiConfig(test.directory))
+      const origins = yield* withEnv("OPENCODE_TUI_CONFIG", custom, getTuiPluginOrigins(test.directory))
       expect(config.plugin).toEqual(["global-plugin@1.0.0", "local-plugin@2.0.0", ...tuiBundledSpecs])
       expect(origins).toEqual([
         {
@@ -835,7 +841,7 @@ it.instance("tracks global and local plugin metadata in merged tui config", () =
         {
           spec: "local-plugin@2.0.0",
           scope: "local",
-          source: path.join(test.directory, "tui.json"),
+          source: custom,
         },
         ...expectedBundledOrigins,
       ])

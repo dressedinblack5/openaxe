@@ -67,26 +67,18 @@ function withProject<A, E, R>(source: string, self: Effect.Effect<A, E, R>) {
   return Effect.gen(function* () {
     const test = yield* TestInstance
     const file = path.join(test.directory, "plugin.ts")
-    yield* Effect.all(
-      [
-        Effect.promise(() => Bun.write(file, source)),
-        Effect.promise(() =>
-          Bun.write(
-            path.join(test.directory, "openaxe.json"),
-            JSON.stringify(
-              {
-                $schema: "https://opencode.ai/config.json",
-                plugin: [pathToFileURL(file).href],
-              },
-              null,
-              2,
-            ),
-          ),
-        ),
-      ],
-      { discard: true, concurrency: 2 },
+    yield* Effect.promise(() => Bun.write(file, source))
+    // Project config cannot introduce plugins; use the user-level config source.
+    const previous = process.env.OPENCODE_CONFIG_CONTENT
+    process.env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ plugin: [pathToFileURL(file).href] })
+    return yield* self.pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          if (previous === undefined) delete process.env.OPENCODE_CONFIG_CONTENT
+          else process.env.OPENCODE_CONFIG_CONTENT = previous
+        }),
+      ),
     )
-    return yield* self
   })
 }
 

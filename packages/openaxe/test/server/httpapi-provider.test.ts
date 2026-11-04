@@ -2,6 +2,7 @@ import { describe, expect } from "bun:test"
 import { FSUtil } from "@opencode-ai/core/fs-util"
 import { Effect, Layer } from "effect"
 import path from "path"
+import { pathToFileURL } from "node:url"
 import { resetDatabase } from "../fixture/db"
 import { TestInstance } from "../fixture/fixture"
 import { markPluginDependenciesReady } from "../fixture/plugin"
@@ -107,8 +108,9 @@ function writeProviderAuthPlugin(dir: string) {
     const fs = yield* FSUtil.Service
     yield* Effect.promise(() => markPluginDependenciesReady(path.join(dir, ".openaxe")))
 
+    const pluginFile = path.join(dir, ".openaxe", "plugin", "provider-oauth-parity.ts")
     yield* fs.writeWithDirs(
-      path.join(dir, ".openaxe", "plugin", "provider-oauth-parity.ts"),
+      pluginFile,
       [
         "export default {",
         '  id: "test.provider-oauth-parity",',
@@ -134,6 +136,7 @@ function writeProviderAuthPlugin(dir: string) {
         "",
       ].join("\n"),
     )
+    yield* setEnvScoped("OPENCODE_CONFIG_CONTENT", JSON.stringify({ plugin: [pathToFileURL(pluginFile).href] }))
   })
 }
 
@@ -142,8 +145,9 @@ function writeProviderAuthValidationPlugin(dir: string) {
     const fs = yield* FSUtil.Service
     yield* Effect.promise(() => markPluginDependenciesReady(path.join(dir, ".openaxe")))
 
+    const pluginFile = path.join(dir, ".openaxe", "plugin", "provider-oauth-validation.ts")
     yield* fs.writeWithDirs(
-      path.join(dir, ".openaxe", "plugin", "provider-oauth-validation.ts"),
+      pluginFile,
       [
         "export default {",
         '  id: "test.provider-oauth-validation",',
@@ -176,6 +180,7 @@ function writeProviderAuthValidationPlugin(dir: string) {
         "",
       ].join("\n"),
     )
+    yield* setEnvScoped("OPENCODE_CONFIG_CONTENT", JSON.stringify({ plugin: [pathToFileURL(pluginFile).href] }))
   })
 }
 
@@ -184,8 +189,9 @@ function writeFunctionOptionsPlugin(dir: string) {
     const fs = yield* FSUtil.Service
     yield* Effect.promise(() => markPluginDependenciesReady(path.join(dir, ".openaxe")))
 
+    const pluginFile = path.join(dir, ".openaxe", "plugin", "provider-function-options.ts")
     yield* fs.writeWithDirs(
-      path.join(dir, ".openaxe", "plugin", "provider-function-options.ts"),
+      pluginFile,
       [
         "export default {",
         '  id: "test.provider-function-options",',
@@ -208,6 +214,7 @@ function writeFunctionOptionsPlugin(dir: string) {
         "",
       ].join("\n"),
     )
+    yield* setEnvScoped("OPENCODE_CONFIG_CONTENT", JSON.stringify({ plugin: [pathToFileURL(pluginFile).href] }))
   })
 }
 
@@ -216,8 +223,9 @@ function writeProviderModelsMutationPlugin(dir: string) {
     const fs = yield* FSUtil.Service
     yield* Effect.promise(() => markPluginDependenciesReady(path.join(dir, ".openaxe")))
 
+    const pluginFile = path.join(dir, ".openaxe", "plugin", "provider-models-mutation.ts")
     yield* fs.writeWithDirs(
-      path.join(dir, ".openaxe", "plugin", "provider-models-mutation.ts"),
+      pluginFile,
       [
         "export default {",
         '  id: "test.provider-models-mutation",',
@@ -241,6 +249,7 @@ function writeProviderModelsMutationPlugin(dir: string) {
         "",
       ].join("\n"),
     )
+    yield* setEnvScoped("OPENCODE_CONFIG_CONTENT", JSON.stringify({ plugin: [pathToFileURL(pluginFile).href] }))
   })
 }
 

@@ -96,45 +96,44 @@ describe("plugin.workspace", () => {
           ),
         )
 
-        yield* Effect.promise(() =>
-          Bun.write(
-            path.join(dir, "openaxe.json"),
-            JSON.stringify(
-              {
-                $schema: "https://opencode.ai/config.json",
-                plugin: [pathToFileURL(file).href],
-              },
-              null,
-              2,
-            ),
+        // Project config cannot introduce plugins; use the user-level config source.
+        const previous = process.env.OPENCODE_CONFIG_CONTENT
+        process.env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ plugin: [pathToFileURL(file).href] })
+
+        yield* Effect.gen(function* () {
+          const plugin = yield* Plugin.Service
+          yield* plugin.init()
+          // init() deliberately loads external plugins in the background; listFast() awaits file plugins.
+          yield* plugin.listFast()
+          const workspace = yield* Workspace.Service
+          const ctx = yield* InstanceState.context
+          const info = yield* workspace.create({
+            type,
+            branch: null,
+            extra: { key: "value" },
+            projectID: ctx.project.id,
+          })
+
+          expect(info.type).toBe(type)
+          expect(info.name).toBe("plug")
+          expect(info.branch).toBe("plug/main")
+          expect(info.directory).toBe(space)
+          expect(info.extra).toEqual({ key: "value" })
+          expect(JSON.parse(yield* Effect.promise(() => Bun.file(mark).text()))).toMatchObject({
+            type,
+            name: "plug",
+            branch: "plug/main",
+            directory: space,
+            extra: { key: "value" },
+          })
+        }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              if (previous === undefined) delete process.env.OPENCODE_CONFIG_CONTENT
+              else process.env.OPENCODE_CONFIG_CONTENT = previous
+            }),
           ),
         )
-
-        const plugin = yield* Plugin.Service
-        yield* plugin.init()
-        // init() deliberately loads external plugins in the background; listFast() awaits file plugins.
-        yield* plugin.listFast()
-        const workspace = yield* Workspace.Service
-        const ctx = yield* InstanceState.context
-        const info = yield* workspace.create({
-          type,
-          branch: null,
-          extra: { key: "value" },
-          projectID: ctx.project.id,
-        })
-
-        expect(info.type).toBe(type)
-        expect(info.name).toBe("plug")
-        expect(info.branch).toBe("plug/main")
-        expect(info.directory).toBe(space)
-        expect(info.extra).toEqual({ key: "value" })
-        expect(JSON.parse(yield* Effect.promise(() => Bun.file(mark).text()))).toMatchObject({
-          type,
-          name: "plug",
-          branch: "plug/main",
-          directory: space,
-          extra: { key: "value" },
-        })
       }),
     90_000,
   )

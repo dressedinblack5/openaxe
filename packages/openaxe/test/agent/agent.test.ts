@@ -101,23 +101,14 @@ it.instance("plan agent denies the general subagent by default", () =>
   }),
 )
 
-it.instance(
-  "user permission can allow the general subagent from plan mode",
-  () =>
-    Effect.gen(function* () {
-      const plan = yield* load((svc) => svc.get("plan"))
-      expect(plan).toBeDefined()
-      expect(Permission.evaluate("task", "general", plan.permission).action).toBe("allow")
-    }),
-  {
-    config: {
-      permission: {
-        task: {
-          general: "allow",
-        },
-      },
-    },
-  },
+it.instance("user permission can allow the general subagent from plan mode", () =>
+  Effect.gen(function* () {
+    // User-level config (env-provided) may loosen; project config may not.
+    process.env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ permission: { task: { general: "allow" } } })
+    const plan = yield* load((svc) => svc.get("plan"))
+    expect(plan).toBeDefined()
+    expect(Permission.evaluate("task", "general", plan.permission).action).toBe("allow")
+  }).pipe(Effect.ensuring(Effect.sync(() => delete process.env.OPENCODE_CONFIG_CONTENT))),
 )
 
 it.instance("explore agent denies edit and write", () =>

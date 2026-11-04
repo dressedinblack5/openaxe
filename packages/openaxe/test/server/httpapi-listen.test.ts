@@ -333,6 +333,7 @@ describe("HttpApi Server.listen", () => {
   testPty(
     "plugin client requests reuse the listening server instance",
     async () => {
+      const previousConfigContent = process.env.OPENCODE_CONFIG_CONTENT
       await using tmp = await tmpdir({
         init: async (directory) => {
           const plugin = path.join(directory, "plugin.ts")
@@ -352,10 +353,7 @@ describe("HttpApi Server.listen", () => {
               "",
             ].join("\n"),
           )
-          await Bun.write(
-            path.join(directory, "openaxe.json"),
-            JSON.stringify({ formatter: false, lsp: false, plugin: [pathToFileURL(plugin).href] }),
-          )
+          process.env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ plugin: [pathToFileURL(plugin).href] })
           return { initialized, completed }
         },
       })
@@ -379,6 +377,8 @@ describe("HttpApi Server.listen", () => {
         expect(await Bun.file(tmp.extra.initialized).text()).toBe("initialized\n")
       } finally {
         if (listener) await stop(listener, "timed out cleaning up plugin client listener").catch(() => undefined)
+        if (previousConfigContent === undefined) delete process.env.OPENCODE_CONFIG_CONTENT
+        else process.env.OPENCODE_CONFIG_CONTENT = previousConfigContent
         if (previous === undefined) delete process.env.OPENCODE_DISABLE_DEFAULT_PLUGINS
         else process.env.OPENCODE_DISABLE_DEFAULT_PLUGINS = previous
       }

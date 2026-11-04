@@ -53,10 +53,12 @@ const it = testEffect(Layer.mergeAll(agentLayer, pluginLayer))
 // ponytail: Plugin layer init hangs on Windows during scope teardown.
 // Skip until the dynamic import chain is lazy or teardown is signal-safe.
 if (process.platform !== "win32")
-  it.instance(
-    "plugin-registered agents appear in Agent.list",
-    () =>
-      Effect.gen(function* () {
+  it.instance("plugin-registered agents appear in Agent.list", () =>
+    Effect.gen(function* () {
+      // Project config cannot introduce plugins; use the user-level config source.
+      const previous = process.env.OPENCODE_CONFIG_CONTENT
+      process.env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ plugin: [pluginUrl] })
+      yield* Effect.gen(function* () {
         const plugin = yield* Plugin.Service
         yield* plugin.init()
         // init() deliberately loads external plugins in the background; listFast() awaits file plugins.
@@ -65,6 +67,13 @@ if (process.platform !== "win32")
         const added = agents.find((agent) => agent.name === PLUGIN_AGENT.name)
         expect(added?.description).toBe(PLUGIN_AGENT.description)
         expect(added?.mode).toBe(PLUGIN_AGENT.mode)
-      }),
-    { config: { plugin: [pluginUrl] } },
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            if (previous === undefined) delete process.env.OPENCODE_CONFIG_CONTENT
+            else process.env.OPENCODE_CONFIG_CONTENT = previous
+          }),
+        ),
+      )
+    }),
   )

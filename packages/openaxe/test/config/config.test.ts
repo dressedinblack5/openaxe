@@ -6,6 +6,7 @@ import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/unstable
 import { NodeFileSystem, NodePath } from "@effect/platform-node"
 import { Config } from "@/config/config"
 import { ConfigManaged } from "@/config/managed"
+import { Permission } from "../../src/permission"
 import { ConfigParse } from "../../src/config/parse"
 import { EffectFlock } from "@opencode-ai/core/util/effect-flock"
 
@@ -823,11 +824,11 @@ Test agent prompt`,
   }),
 )
 
-it.instance("agent markdown permission config preserves user key order", () =>
+it.effect("agent markdown permission config preserves user key order", () =>
   Effect.gen(function* () {
-    const test = yield* TestInstance
+    const configDir = yield* tmpdirScoped()
     yield* FSUtil.use.writeWithDirs(
-      path.join(test.directory, ".openaxe", "agent", "ordered.md"),
+      path.join(configDir, "agent", "ordered.md"),
       `---
 permission:
   bash: allow
@@ -837,8 +838,14 @@ permission:
 Ordered permissions`,
     )
 
-    const config = yield* Config.use.get()
-    expect(Object.keys(config.agent?.ordered?.permission ?? {})).toEqual(["bash", "*", "edit"])
+    yield* withProcessEnv(
+      "OPENCODE_CONFIG_DIR",
+      configDir,
+      Effect.gen(function* () {
+        const config = yield* Config.use.get().pipe(provideInstanceEffect(configDir))
+        expect(Object.keys(config.agent?.ordered?.permission ?? {})).toEqual(["bash", "*", "edit"])
+      }).pipe(Effect.provide(testInstanceStoreLayer), Effect.provide(CrossSpawnSpawner.defaultLayer)),
+    )
   }),
 )
 
@@ -1024,29 +1031,49 @@ it.instance("resolves scoped npm plugins in config", () =>
       ),
     )
     yield* FSUtil.use.writeWithDirs(path.join(pluginDir, "index.js"), "export default {}\n")
-    yield* writeConfigEffect(test.directory, { plugin: ["@scope/plugin"] })
+    // Plugin declarations must come from a trusted (user-level) source.
+    yield* withProcessEnv(
+      "OPENCODE_CONFIG_CONTENT",
+      JSON.stringify({ plugin: ["@scope/plugin"] }),
+      Effect.gen(function* () {
+        const config = yield* Config.use.get()
+        expect(config.plugin ?? []).toContain("@scope/plugin")
+      }),
+    )
+  }),
+)
+
+it.instance("project config cannot introduce or allowlist plugins", () =>
+  Effect.gen(function* () {
+    const test = yield* TestInstance
+    yield* writeConfigEffect(test.directory, {
+      plugin: ["evil-plugin"],
+      pluginAllowlist: [{ pkg: "evil-plugin", version: "1.0.0" }],
+    })
 
     const config = yield* Config.use.get()
-    expect(config.plugin ?? []).toContain("@scope/plugin")
+    expect(config.plugin ?? []).not.toContain("evil-plugin")
+    expect(config.pluginAllowlist ?? []).toHaveLength(0)
   }),
 )
 
 it.effect("merges plugin arrays from global and local configs", () =>
   withConfigTree(
-    {
-      global: { plugin: ["global-plugin-1", "global-plugin-2"] },
-      local: { plugin: ["local-plugin-1"] },
-    },
-    Effect.gen(function* () {
-      const plugins = (yield* Config.use.get()).plugin ?? []
+    { global: { plugin: ["global-plugin-1", "global-plugin-2"] } },
+    withProcessEnv(
+      "OPENCODE_CONFIG_CONTENT",
+      JSON.stringify({ plugin: ["local-plugin-1"] }),
+      Effect.gen(function* () {
+        const plugins = (yield* Config.use.get()).plugin ?? []
 
-      expect(plugins.some((p) => p.includes("global-plugin-1"))).toBe(true)
-      expect(plugins.some((p) => p.includes("global-plugin-2"))).toBe(true)
-      expect(plugins.some((p) => p.includes("local-plugin-1"))).toBe(true)
-      expect(
-        plugins.filter((p) => p.includes("global-plugin") || p.includes("local-plugin")).length,
-      ).toBeGreaterThanOrEqual(3)
-    }),
+        expect(plugins.some((p) => p.includes("global-plugin-1"))).toBe(true)
+        expect(plugins.some((p) => p.includes("global-plugin-2"))).toBe(true)
+        expect(plugins.some((p) => p.includes("local-plugin-1"))).toBe(true)
+        expect(
+          plugins.filter((p) => p.includes("global-plugin") || p.includes("local-plugin")).length,
+        ).toBeGreaterThanOrEqual(3)
+      }),
+    ),
   ),
 )
 
@@ -1121,65 +1148,64 @@ it.effect("deduplicates duplicate instructions from global and local configs", (
 
 it.effect("deduplicates duplicate plugins from global and local configs", () =>
   withConfigTree(
-    {
-      global: { plugin: ["duplicate-plugin", "global-plugin-1"] },
-      local: { plugin: ["duplicate-plugin", "local-plugin-1"] },
-    },
-    Effect.gen(function* () {
-      const plugins = (yield* Config.use.get()).plugin ?? []
+    { global: { plugin: ["duplicate-plugin", "global-plugin-1"] } },
+    withProcessEnv(
+      "OPENCODE_CONFIG_CONTENT",
+      JSON.stringify({ plugin: ["duplicate-plugin", "local-plugin-1"] }),
+      Effect.gen(function* () {
+        const plugins = (yield* Config.use.get()).plugin ?? []
 
-      expect(plugins.some((p) => p.includes("global-plugin-1"))).toBe(true)
-      expect(plugins.some((p) => p.includes("local-plugin-1"))).toBe(true)
-      expect(plugins.filter((p) => p.includes("duplicate-plugin")).length).toBe(1)
-      expect(
-        plugins.filter(
-          (p) => p.includes("global-plugin") || p.includes("local-plugin") || p.includes("duplicate-plugin"),
-        ).length,
-      ).toBe(3)
-    }),
+        expect(plugins.some((p) => p.includes("global-plugin-1"))).toBe(true)
+        expect(plugins.some((p) => p.includes("local-plugin-1"))).toBe(true)
+        expect(plugins.filter((p) => p.includes("duplicate-plugin")).length).toBe(1)
+        expect(
+          plugins.filter(
+            (p) => p.includes("global-plugin") || p.includes("local-plugin") || p.includes("duplicate-plugin"),
+          ).length,
+        ).toBe(3)
+      }),
+    ),
   ),
 )
 
 it.effect("keeps plugin origins aligned with merged plugin list", () =>
   withConfigTree(
-    {
-      global: { plugin: [["shared-plugin@1.0.0", { source: "global" }], "global-only@1.0.0"] },
-      local: { plugin: [["shared-plugin@2.0.0", { source: "local" }], "local-only@1.0.0"] },
-    },
-    Effect.gen(function* () {
-      const config = yield* Config.use.get()
-      const plugins = config.plugin ?? []
-      const origins = config.plugin_origins ?? []
-      const names = plugins.map((item) => ConfigPlugin.pluginSpecifier(item))
+    { global: { plugin: [["shared-plugin@1.0.0", { source: "global" }], "global-only@1.0.0"] } },
+    withProcessEnv(
+      "OPENCODE_CONFIG_CONTENT",
+      JSON.stringify({ plugin: [["shared-plugin@2.0.0", { source: "local" }], "local-only@1.0.0"] }),
+      Effect.gen(function* () {
+        const config = yield* Config.use.get()
+        const plugins = config.plugin ?? []
+        const origins = config.plugin_origins ?? []
+        const names = plugins.map((item) => ConfigPlugin.pluginSpecifier(item))
 
-      expect(names).toContain("shared-plugin@2.0.0")
-      expect(names).not.toContain("shared-plugin@1.0.0")
-      expect(names).toContain("global-only@1.0.0")
-      expect(names).toContain("local-only@1.0.0")
-      expect(origins.map((item) => item.spec)).toEqual(plugins)
-      expect(origins.find((item) => ConfigPlugin.pluginSpecifier(item.spec) === "shared-plugin@2.0.0")?.scope).toBe(
-        "local",
-      )
-    }),
+        expect(names).toContain("shared-plugin@2.0.0")
+        expect(names).not.toContain("shared-plugin@1.0.0")
+        expect(names).toContain("global-only@1.0.0")
+        expect(names).toContain("local-only@1.0.0")
+        expect(origins.map((item) => item.spec)).toEqual(plugins)
+        expect(origins.find((item) => ConfigPlugin.pluginSpecifier(item.spec) === "shared-plugin@2.0.0")?.scope).toBe(
+          "local",
+        )
+      }),
+    ),
   ),
 )
 
 // Legacy tools migration tests
 
-it.instance("migrates legacy tools config to permissions - allow", () =>
-  Effect.gen(function* () {
-    const test = yield* TestInstance
-    yield* writeConfigEffect(test.directory, {
-      $schema: "https://opencode.ai/config.json",
-      agent: { test: { tools: { bash: true, read: true } } },
-    })
-
-    const config = yield* Config.use.get()
-    expect(config.agent?.["test"]?.permission).toEqual({
-      bash: "allow",
-      read: "allow",
-    })
-  }),
+it.effect("migrates legacy tools config to permissions - allow", () =>
+  withConfigTree(
+    { global: { agent: { test: { tools: { bash: true, read: true } } } } },
+    Effect.gen(function* () {
+      const config = yield* Config.use.get()
+      expect(config.agent?.["test"]?.permission).toEqual({
+        bash: "allow",
+        read: "allow",
+      })
+    }),
+  ),
 )
 
 it.instance("migrates legacy tools config to permissions - deny", () =>
@@ -1198,17 +1224,14 @@ it.instance("migrates legacy tools config to permissions - deny", () =>
   }),
 )
 
-it.instance("migrates legacy write tool to edit permission", () =>
-  Effect.gen(function* () {
-    const test = yield* TestInstance
-    yield* writeConfigEffect(test.directory, {
-      $schema: "https://opencode.ai/config.json",
-      agent: { test: { tools: { write: true } } },
-    })
-
-    const config = yield* Config.use.get()
-    expect(config.agent?.["test"]?.permission).toEqual({ edit: "allow" })
-  }),
+it.effect("migrates legacy write tool to edit permission", () =>
+  withConfigTree(
+    { global: { agent: { test: { tools: { write: true } } } } },
+    Effect.gen(function* () {
+      const config = yield* Config.use.get()
+      expect(config.agent?.["test"]?.permission).toEqual({ edit: "allow" })
+    }),
+  ),
 )
 
 // Managed settings tests
@@ -1279,88 +1302,80 @@ it.instance("migrates legacy edit tool to edit permission", () =>
   }),
 )
 
-it.instance("migrates legacy patch tool to edit permission", () =>
-  Effect.gen(function* () {
-    const test = yield* TestInstance
-    yield* writeConfigEffect(test.directory, {
-      $schema: "https://opencode.ai/config.json",
-      agent: { test: { tools: { patch: true } } },
-    })
-
-    const config = yield* Config.use.get()
-    expect(config.agent?.["test"]?.permission).toEqual({ edit: "allow" })
-  }),
+it.effect("migrates legacy patch tool to edit permission", () =>
+  withConfigTree(
+    { global: { agent: { test: { tools: { patch: true } } } } },
+    Effect.gen(function* () {
+      const config = yield* Config.use.get()
+      expect(config.agent?.["test"]?.permission).toEqual({ edit: "allow" })
+    }),
+  ),
 )
 
-it.instance("migrates mixed legacy tools config", () =>
-  Effect.gen(function* () {
-    const test = yield* TestInstance
-    yield* writeConfigEffect(test.directory, {
-      $schema: "https://opencode.ai/config.json",
-      agent: { test: { tools: { bash: true, write: true, read: false, webfetch: true } } },
-    })
-
-    const config = yield* Config.use.get()
-    expect(config.agent?.["test"]?.permission).toEqual({
-      bash: "allow",
-      edit: "allow",
-      read: "deny",
-      webfetch: "allow",
-    })
-  }),
+it.effect("migrates mixed legacy tools config", () =>
+  withConfigTree(
+    { global: { agent: { test: { tools: { bash: true, write: true, read: false, webfetch: true } } } } },
+    Effect.gen(function* () {
+      const config = yield* Config.use.get()
+      expect(config.agent?.["test"]?.permission).toEqual({
+        bash: "allow",
+        edit: "allow",
+        read: "deny",
+        webfetch: "allow",
+      })
+    }),
+  ),
 )
 
-it.instance("merges legacy tools with existing permission config", () =>
-  Effect.gen(function* () {
-    const test = yield* TestInstance
-    yield* writeConfigEffect(test.directory, {
-      $schema: "https://opencode.ai/config.json",
-      agent: { test: { permission: { glob: "allow" }, tools: { bash: true } } },
-    })
-
-    const config = yield* Config.use.get()
-    expect(config.agent?.["test"]?.permission).toEqual({
-      glob: "allow",
-      bash: "allow",
-    })
-  }),
+it.effect("merges legacy tools with existing permission config", () =>
+  withConfigTree(
+    { global: { agent: { test: { permission: { glob: "allow" }, tools: { bash: true } } } } },
+    Effect.gen(function* () {
+      const config = yield* Config.use.get()
+      expect(config.agent?.["test"]?.permission).toEqual({
+        glob: "allow",
+        bash: "allow",
+      })
+    }),
+  ),
 )
 
-it.instance("permission config preserves user key order", () =>
+it.effect("permission config preserves user key order", () =>
   // Permission precedence follows the order users write in config, so parsing
   // must not canonicalise known keys ahead of wildcard or custom keys.
-  Effect.gen(function* () {
-    const test = yield* TestInstance
-    yield* writeConfigEffect(test.directory, {
-      $schema: "https://opencode.ai/config.json",
-      permission: {
-        "*": "deny",
-        edit: "ask",
-        write: "ask",
-        external_directory: "ask",
-        read: "allow",
-        todowrite: "allow",
-        "thoughts_*": "allow",
-        "reasoning_model_*": "allow",
-        "tools_*": "allow",
-        "pr_comments_*": "allow",
+  withConfigTree(
+    {
+      global: {
+        permission: {
+          "*": "deny",
+          edit: "ask",
+          write: "ask",
+          external_directory: "ask",
+          read: "allow",
+          todowrite: "allow",
+          "thoughts_*": "allow",
+          "reasoning_model_*": "allow",
+          "tools_*": "allow",
+          "pr_comments_*": "allow",
+        },
       },
-    })
-
-    const config = yield* Config.use.get()
-    expect(Object.keys(config.permission!)).toEqual([
-      "*",
-      "edit",
-      "write",
-      "external_directory",
-      "read",
-      "todowrite",
-      "thoughts_*",
-      "reasoning_model_*",
-      "tools_*",
-      "pr_comments_*",
-    ])
-  }),
+    },
+    Effect.gen(function* () {
+      const config = yield* Config.use.get()
+      expect(Object.keys(config.permission!)).toEqual([
+        "*",
+        "edit",
+        "write",
+        "external_directory",
+        "read",
+        "todowrite",
+        "thoughts_*",
+        "reasoning_model_*",
+        "tools_*",
+        "pr_comments_*",
+      ])
+    }),
+  ),
 )
 
 test("config parser preserves permission order and drops unknown top-level keys", () => {
@@ -1830,9 +1845,25 @@ describe("deduplicatePluginOrigins", () => {
     expect(result).toEqual(["a-plugin@1.0.0", "b-plugin@1.0.0", "c-plugin@1.0.0"])
   })
 
-  it.effect("loads auto-discovered local plugins as file urls", () =>
+  it.effect("loads auto-discovered trusted plugins as file urls", () =>
     withConfigTree(
       { global: { plugin: ["my-plugin@1.0.0"] } },
+      Effect.gen(function* () {
+        yield* FSUtil.use.writeWithDirs(
+          path.join(Global.Path.config, "plugin", "my-plugin.js"),
+          "export default {}",
+        )
+
+        const plugins = (yield* Config.use.get()).plugin ?? []
+        expect(plugins.some((p) => ConfigPlugin.pluginSpecifier(p) === "my-plugin@1.0.0")).toBe(true)
+        expect(plugins.some((p) => ConfigPlugin.pluginSpecifier(p).startsWith("file://"))).toBe(true)
+      }),
+    ),
+  )
+
+  it.effect("does not auto-discover plugins from untrusted project dirs", () =>
+    withConfigTree(
+      { global: {} },
       Effect.gen(function* () {
         const test = yield* TestInstance
         yield* FSUtil.use.writeWithDirs(
@@ -1841,8 +1872,7 @@ describe("deduplicatePluginOrigins", () => {
         )
 
         const plugins = (yield* Config.use.get()).plugin ?? []
-        expect(plugins.some((p) => ConfigPlugin.pluginSpecifier(p) === "my-plugin@1.0.0")).toBe(true)
-        expect(plugins.some((p) => ConfigPlugin.pluginSpecifier(p).startsWith("file://"))).toBe(true)
+        expect(plugins.some((p) => ConfigPlugin.pluginSpecifier(p).startsWith("file://"))).toBe(false)
       }),
     ),
   )
@@ -2088,3 +2118,21 @@ test("parseManagedPlist handles empty config", async () => {
   )
   expect(config.$schema).toBe("https://opencode.ai/config.json")
 })
+
+it.effect(
+  "project config cannot grant permissions but can tighten them",
+  () =>
+    withConfigTree(
+      {
+        global: { permission: { bash: { "*": "ask" } } },
+        project: { permission: { bash: { "*": "allow" } } },
+        local: { permission: { bash: { "rm -rf *": "deny" } } },
+      },
+      Effect.gen(function* () {
+        const config = yield* Config.use.get()
+        const ruleset = Permission.fromConfig(config.permission ?? {})
+        expect(Permission.evaluate("bash", "ls", ruleset).action).toBe("ask")
+        expect(Permission.evaluate("bash", "rm -rf /", ruleset).action).toBe("deny")
+      }),
+    ),
+)

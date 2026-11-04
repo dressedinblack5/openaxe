@@ -44,14 +44,18 @@ const bootstrapFixture = Effect.gen(function* () {
       ].join("\n"),
     ),
   )
-  yield* Effect.promise(() =>
-    Bun.write(
-      path.join(dir, "openaxe.json"),
-      JSON.stringify({
-        $schema: "https://opencode.ai/config.json",
-        plugin: [pathToFileURL(pluginFile).href],
+  // Project config is untrusted and cannot introduce plugins, so declare the
+  // plugin through the trusted local config channel instead.
+  const previous = process.env.OPENCODE_CONFIG_CONTENT
+  yield* Effect.acquireRelease(
+    Effect.sync(() => {
+      process.env.OPENCODE_CONFIG_CONTENT = JSON.stringify({ plugin: [pathToFileURL(pluginFile).href] })
+    }),
+    () =>
+      Effect.sync(() => {
+        if (previous === undefined) delete process.env.OPENCODE_CONFIG_CONTENT
+        else process.env.OPENCODE_CONFIG_CONTENT = previous
       }),
-    ),
   )
   return { directory: dir, marker }
 })

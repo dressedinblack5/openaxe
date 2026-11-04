@@ -11,7 +11,7 @@ import { isRecord } from "@opencode-ai/tui/util/record"
 import { Global } from "@opencode-ai/core/global"
 import { FSUtil } from "@opencode-ai/core/fs-util"
 import { CurrentWorkingDirectory } from "./tui-cwd"
-import { BUNDLED_PLUGINS } from "@/config/config"
+import { BUNDLED_PLUGINS, isTrustedConfigDir } from "@/config/config"
 import { ConfigPlugin } from "@/config/plugin"
 import { parsePluginSpecifier } from "@/plugin/shared"
 import { TuiKeybind } from "@opencode-ai/tui/config/keybind"
@@ -49,6 +49,15 @@ function pluginScope(file: string, ctx: { directory: string }): ConfigPlugin.Sco
   if (Filesystem.contains(ctx.directory, file)) return "local"
   // if (ctx.worktree !== "/" && Filesystem.contains(ctx.worktree, file)) return "local"
   return "global"
+}
+
+// Untrusted TUI configs must not load or allowlist plugins (arbitrary code execution).
+function restrictTuiConfig(config: Info): Info {
+  if (!config.plugin && !config.plugin_allowlist) return config
+  const next = { ...config }
+  delete next.plugin
+  delete next.plugin_allowlist
+  return next
 }
 
 import { mergeDeep } from "@/util/merge-deep"
@@ -164,14 +173,21 @@ const loadState = Effect.fn("TuiConfig.loadState")(function* (ctx: { directory: 
 
   // 1. Global tui config + custom override + project files — read in parallel,
   // then merge sequentially to preserve precedence order.
-  const allConfigFiles = [...globalFiles, ...(customConfigFile ? [customConfigFile] : []), ...projectFiles]
+  const allConfigFiles = [
+    ...globalFiles.map((file) => ({ file, trusted: true })),
+    ...(customConfigFile ? [{ file: customConfigFile, trusted: true }] : []),
+    ...projectFiles.map((file) => ({ file, trusted: false })),
+  ]
 
   const fileResults = yield* Effect.all(
-    allConfigFiles.map((file) => loadFile(file).pipe(Effect.map((data) => ({ file, data })))),
+    allConfigFiles.map(({ file, trusted }) =>
+      loadFile(file).pipe(Effect.map((data) => ({ file, data, trusted }))),
+    ),
     { concurrency: "unbounded" },
   )
 
-  for (const { file, data } of fileResults) {
+  for (const { file, data: loaded, trusted } of fileResults) {
+    const data = trusted ? loaded : restrictTuiConfig(loaded)
     if (Object.keys(data).length) {
       appliedOrder += 1
       yield* Effect.logInfo("applying tui config", { path: file, order: appliedOrder })
@@ -202,7 +218,7 @@ const loadState = Effect.fn("TuiConfig.loadState")(function* (ctx: { directory: 
         dirs,
         (dir) =>
           Effect.forEach(fileInDirectory(dir, "tui"), (file) =>
-            loadFile(file).pipe(Effect.map((data) => ({ file, data }))),
+            loadFile(file).pipe(Effect.map((data) => ({ file, data, trusted: isTrustedConfigDir(dir) }))),
           ),
         { concurrency: "unbounded" },
       ).pipe(Effect.map((groups) => groups.flat())),
@@ -229,7 +245,8 @@ const loadState = Effect.fn("TuiConfig.loadState")(function* (ctx: { directory: 
     { concurrency: "unbounded" },
   )
 
-  for (const { file, data } of fileEntries) {
+  for (const { file, data: loaded, trusted } of fileEntries) {
+    const data = trusted ? loaded : restrictTuiConfig(loaded)
     if (Object.keys(data).length) {
       appliedOrder += 1
       yield* Effect.logInfo("applying tui config", { path: file, order: appliedOrder })
