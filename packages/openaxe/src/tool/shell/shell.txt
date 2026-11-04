@@ -14,3 +14,4 @@ Usage:
 - Optional `stdin` parameter pipes input to the command's stdin
 - Optional `env` parameter sets environment variables (merged with current env)
 - Optional `shell` parameter overrides the default shell binary
+- Optional `usePkexec` parameter forces GUI password prompt via pkexec (auto-detected for sudo/doas commands)
