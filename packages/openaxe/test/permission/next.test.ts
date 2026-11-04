@@ -594,6 +594,39 @@ it.instance(
 )
 
 it.instance(
+  "ask - session always approval cannot override config deny",
+  () =>
+    Effect.gen(function* () {
+      const fiber = yield* ask({
+        id: PermissionV1.ID.make("per_deny_always"),
+        sessionID: SessionID.make("session_deny"),
+        permission: "bash",
+        patterns: ["ls"],
+        metadata: {},
+        always: ["*"],
+        ruleset: [],
+      }).pipe(Effect.forkScoped)
+
+      yield* waitForPending(1)
+      yield* reply({ requestID: PermissionV1.ID.make("per_deny_always"), reply: "always" })
+      yield* Fiber.join(fiber)
+
+      const err = yield* fail(
+        ask({
+          sessionID: SessionID.make("session_deny"),
+          permission: "bash",
+          patterns: ["rm -rf /"],
+          metadata: {},
+          always: [],
+          ruleset: [{ permission: "bash", pattern: "rm -rf *", action: "deny" }],
+        }),
+      )
+      expect(err).toBeInstanceOf(PermissionV1.DeniedError)
+    }),
+  { git: true },
+)
+
+it.instance(
   "ask - stays pending when action is ask",
   () =>
     Effect.gen(function* () {
