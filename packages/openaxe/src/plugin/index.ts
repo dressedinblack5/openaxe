@@ -36,6 +36,7 @@ import { registerAdapter } from "@/control-plane/adapters"
 import type { WorkspaceAdapter } from "@/control-plane/types"
 import { RuntimeFlags } from "@/effect/runtime-flags"
 import { EventV2Bridge } from "@/event-v2-bridge"
+import { PluginEvent, PluginID } from "@opencode-ai/schema/plugin"
 import { InstallationChannel } from "@opencode-ai/core/installation/version"
 
 type State = {
@@ -365,6 +366,14 @@ export const layer = Layer.effect(
                 list.push(fn)
               }
             }
+
+            // After the config hooks above, so listeners can refresh the roster boot already fetched.
+            yield* Effect.forEach(
+              origins,
+              (origin) =>
+                events.publish(PluginEvent.Added, { id: PluginID.make(ConfigPlugin.pluginSpecifier(origin.spec)) }),
+              { discard: true },
+            )
           })().pipe(
             Effect.catchCause((cause) => Effect.logError("background external plugin load failed", { cause })),
           ),

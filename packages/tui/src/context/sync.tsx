@@ -210,7 +210,9 @@ export const {
       const workspace = project.workspace.current()
       return sdk.client.app.agents({ workspace }, { throwOnError: true }).then((x) => {
         const agents = x.data ?? []
-        if (agents.length > 0) setStore("agent", reconcile(agents))
+        if (agents.length > 0) {
+          setStore("agent", reconcile(agents))
+        }
       })
     }
 
@@ -476,6 +478,11 @@ export const {
           break
         }
 
+        case "plugin.added": {
+          void refreshAgent()
+          break
+        }
+
         case "server.connected": {
           void refreshMcp()
           void refreshAgent()
@@ -603,6 +610,9 @@ export const {
             project.workspace.sync(),
           ]).then(() => {
             tuiMark("sync-complete")
+            // Plugin config hooks finish off the boot path; this roster can be builtins
+            // only. plugin.added covers late loads, these cover a missed one.
+            for (const delay of [1_000, 3_000, 7_000, 15_000, 30_000]) setTimeout(() => void refreshAgent(), delay)
           })
         })
         .catch(async (e) => {
