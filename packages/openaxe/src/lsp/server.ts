@@ -139,12 +139,17 @@ export const Typescript: Info = {
     ["deno.json", "deno.jsonc"],
   ),
   extensions: [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts"],
-  async spawn(root, ctx) {
+  async spawn(root, ctx, flags) {
     const tsserver = Module.resolve("typescript/lib/tsserver.js", ctx.directory)
     if (!tsserver) return
-    const bin = await Npm.which("typescript-language-server")
-    if (!bin) return
-    const proc = spawn(bin, ["--stdio"], {
+    let binary = which("typescript-language-server")
+    if (!binary) {
+      if (flags.disableLspDownload) return
+      const resolved = await Npm.which("typescript-language-server")
+      if (!resolved) return
+      binary = resolved
+    }
+    const proc = spawn(binary, ["--stdio"], {
       cwd: root,
       env: {
         ...process.env,
@@ -1413,7 +1418,9 @@ export const LuaLS: Info = {
         return
       }
 
-      const asset = release.assets.find((a: any) => a.name === assetName)
+      const asset = release.assets.find(
+        (a: { name: string; browser_download_url: string }) => a.name === assetName,
+      )
       if (!asset) {
         return
       }
