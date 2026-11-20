@@ -6,6 +6,7 @@ let lastChange = null
 let initializeParams = null
 let diagnosticRequestCount = 0
 let registeredCapability = false
+const openDocuments = new Set()
 const pendingClientRequests = new Map()
 let pullConfig = {
   delayMs: 0,
@@ -139,7 +140,14 @@ function handle(raw) {
   }
 
   if (data.method === "textDocument/didOpen") {
+    openDocuments.add(data.params?.textDocument?.uri)
     maybeRegister("didOpen")
+    return
+  }
+
+  if (data.method === "textDocument/hover") {
+    const opened = openDocuments.has(data.params?.textDocument?.uri)
+    sendResponse(data.id, opened ? { contents: { kind: "plaintext", value: "opened" } } : null)
     return
   }
 

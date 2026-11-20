@@ -126,6 +126,29 @@ describe("lsp.spawn", () => {
   )
 
   it.instance(
+    "opens the document before sending requests",
+    () =>
+      Effect.gen(function* () {
+        const dir = (yield* TestInstance).directory
+        const file = path.join(dir, "sample.repro")
+        yield* Effect.promise(() => Bun.write(file, "sample\n"))
+        const lsp = yield* LSP.Service
+        const hover = yield* lsp.hover({ file, line: 0, character: 0 })
+        expect(hover[0]?.contents?.value).toBe("opened")
+      }),
+    {
+      config: {
+        lsp: {
+          fake: {
+            command: [process.execPath, fakeServerPath],
+            extensions: [".repro"],
+          },
+        },
+      },
+    },
+  )
+
+  it.instance(
     "would spawn builtin LSP for files inside instance when config object is provided",
     () =>
       LSP.Service.use((lsp) =>

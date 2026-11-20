@@ -3,13 +3,13 @@ import { EventV2Bridge } from "@/event-v2-bridge"
 import { Config } from "@/config/config"
 import { RuntimeFlags } from "@/effect/runtime-flags"
 import { InstanceState } from "@/effect/instance-state"
-import { containsPath } from "@/project/instance-context"
+import { containsPath, type InstanceContext } from "@/project/instance-context"
 import { Process } from "@/util/process"
 import { spawn } from "./launch"
 import { Effect, Layer, Context, Schedule, Duration, Schema } from "effect"
 import { LSPServer, type Info as ServerInfo } from "./server"
 import { create, type Info as ClientInfo, type Diagnostic } from "./client"
-import * as DiagnosticNS from "./diagnostic"
+import { pretty, report } from "./diagnostic"
 import { NonNegativeInt } from "@opencode-ai/core/schema"
 import { LspEvent } from "@opencode-ai/schema/lsp-event"
 import path from "path"
@@ -186,7 +186,7 @@ export const layer = Layer.effect(
               servers[name] = {
                 ...existing,
                 id: name,
-                root: existing?.root ?? (async (_file: string, ctx: any) => ctx.directory),
+                root: existing?.root ?? (async (_file: string, ctx: InstanceContext) => ctx.directory),
                 extensions: item.extensions ?? existing?.extensions ?? [],
                 spawn: async (root: string) => ({
                   process: spawn(item.command[0], item.command.slice(1), {
@@ -269,7 +269,6 @@ export const layer = Layer.effect(
           server: handle,
           root,
           directory: ctx.directory,
-          instance: ctx,
         }).catch(async () => {
           s.broken.set(key, Date.now())
           await Process.stop(handle.process)
@@ -335,7 +334,15 @@ export const layer = Layer.effect(
 
     const run = Effect.fnUntraced(function* <T>(file: string, fn: (client: ClientInfo) => Promise<T>) {
       const clients = yield* getClients(file)
-      return yield* Effect.promise(() => Promise.all(clients.map((x) => fn(x))))
+      return yield* Effect.promise(() =>
+        Promise.all(
+          clients.map(async (x) => {
+            // Requests need the document open; LSP servers answer [] for unknown files.
+            await x.notify.open({ path: file }).catch(() => {})
+            return fn(x)
+          }),
+        ),
+      )
     })
 
     const runAll = Effect.fnUntraced(function* <T>(fn: (client: ClientInfo) => Promise<T>) {
@@ -616,7 +623,7 @@ export const layer = Layer.effect(
     ) {
       const results = yield* run(input.file, async (client) => {
         const actions = await client.connection
-          .sendRequest<any[]>("textDocument/codeAction", {
+          .sendRequest<{ title: string }[]>("textDocument/codeAction", {
             textDocument: { uri: pathToFileURL(input.file).href },
             range: input.range ?? {
               start: { line: input.line, character: input.character },
@@ -625,7 +632,7 @@ export const layer = Layer.effect(
             context: { diagnostics: [] },
           })
           .catch(() => [])
-        return actions.find((a: any) => a.title === input.title) ?? null
+        return actions.find((a) => a.title === input.title) ?? null
       })
       return results.filter(Boolean)
     })
@@ -704,7 +711,7 @@ export const LSP = {
   Status: StatusKind,
   Range,
   DocumentSymbol: DocumentSymbolKind,
-  Diagnostic: DiagnosticNS,
+  Diagnostic: { pretty, report },
 }
 
 export type LSPService = typeof Service
