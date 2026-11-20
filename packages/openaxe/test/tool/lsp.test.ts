@@ -29,36 +29,43 @@ const ctx = {
 }
 
 const workspaceSymbolQueries: string[] = []
+const calls: string[] = []
+const track = <A>(name: string, result: A) =>
+  Effect.sync(() => {
+    calls.push(name)
+    return result
+  })
 
 const lsp = Layer.succeed(
   LSP.Service,
   LSP.Service.of({
     init: () => Effect.void,
     status: () => Effect.succeed([]),
-    hasClients: () => Effect.succeed(true),
-    touchFile: () => Effect.void,
+    hasClients: () => track("hasClients", true),
+    touchFile: () => track("touchFile", undefined),
     diagnostics: () => Effect.succeed({}),
-    hover: () => Effect.succeed([]),
-    definition: () => Effect.succeed([]),
-    references: () => Effect.succeed([]),
-    implementation: () => Effect.succeed([]),
-    documentSymbol: () => Effect.succeed([]),
+    hover: () => track("hover", []),
+    definition: () => track("definition", []),
+    references: () => track("references", []),
+    implementation: () => track("implementation", []),
+    documentSymbol: () => track("documentSymbol", []),
     workspaceSymbol: (query) =>
       Effect.sync(() => {
+        calls.push("workspaceSymbol")
         workspaceSymbolQueries.push(query)
         return []
       }),
-    prepareCallHierarchy: () => Effect.succeed([]),
-    incomingCalls: () => Effect.succeed([]),
-    outgoingCalls: () => Effect.succeed([]),
-    codeAction: () => Effect.succeed([]),
-    rename: () => Effect.succeed([]),
-    prepareRename: () => Effect.void,
-    typeDefinition: () => Effect.succeed([]),
-    signatureHelp: () => Effect.void,
-    completion: () => Effect.succeed([]),
-    formatting: () => Effect.succeed([]),
-    applyCodeAction: () => Effect.succeed([]),
+    prepareCallHierarchy: () => track("prepareCallHierarchy", []),
+    incomingCalls: () => track("incomingCalls", []),
+    outgoingCalls: () => track("outgoingCalls", []),
+    codeAction: () => track("codeAction", []),
+    rename: () => track("rename", []),
+    prepareRename: () => track("prepareRename", []),
+    typeDefinition: () => track("typeDefinition", []),
+    signatureHelp: () => track("signatureHelp", []),
+    completion: () => track("completion", []),
+    formatting: () => track("formatting", []),
+    applyCodeAction: () => track("applyCodeAction", []),
     removeClients: () => Effect.void,
   }),
 )
@@ -186,4 +193,44 @@ describe("tool.lsp", () => {
       { git: true },
     )
   })
+
+  it.instance(
+    "dispatches all 17 LSP operations",
+    () =>
+      Effect.gen(function* () {
+        const dir = (yield* TestInstance).directory
+        const file = path.join(dir, "test.ts")
+        yield* put(file)
+        calls.length = 0
+        const cases: Array<[Tool.InferParameters<typeof LspTool>, string]> = [
+          [{ operation: "goToDefinition", filePath: file, line: 1, character: 1 }, "definition"],
+          [{ operation: "findReferences", filePath: file, line: 1, character: 1 }, "references"],
+          [{ operation: "hover", filePath: file, line: 1, character: 1 }, "hover"],
+          [{ operation: "documentSymbol", filePath: file, line: 1, character: 1 }, "documentSymbol"],
+          [{ operation: "workspaceSymbol", filePath: file, line: 1, character: 1 }, "workspaceSymbol"],
+          [{ operation: "goToImplementation", filePath: file, line: 1, character: 1 }, "implementation"],
+          [{ operation: "prepareCallHierarchy", filePath: file, line: 1, character: 1 }, "prepareCallHierarchy"],
+          [{ operation: "incomingCalls", filePath: file, line: 1, character: 1 }, "incomingCalls"],
+          [{ operation: "outgoingCalls", filePath: file, line: 1, character: 1 }, "outgoingCalls"],
+          [{ operation: "codeAction", filePath: file, line: 1, character: 1 }, "codeAction"],
+          [{ operation: "rename", filePath: file, line: 1, character: 1, newName: "renamed" }, "rename"],
+          [{ operation: "prepareRename", filePath: file, line: 1, character: 1 }, "prepareRename"],
+          [{ operation: "typeDefinition", filePath: file, line: 1, character: 1 }, "typeDefinition"],
+          [{ operation: "signatureHelp", filePath: file, line: 1, character: 1 }, "signatureHelp"],
+          [{ operation: "completion", filePath: file, line: 1, character: 1 }, "completion"],
+          [{ operation: "formatting", filePath: file, line: 1, character: 1 }, "formatting"],
+          [{ operation: "applyCodeAction", filePath: file, line: 1, character: 1, title: "Fix" }, "applyCodeAction"],
+        ]
+        for (const [args] of cases) {
+          const result = yield* run(args)
+          expect(result.title).toContain(args.operation)
+          expect(result.output).toContain(args.operation)
+        }
+        expect(cases.length).toBe(17)
+        expect(calls).toEqual(
+          cases.flatMap(([, method]) => ["hasClients", "touchFile", method]),
+        )
+      }),
+    { git: true },
+  )
 })
