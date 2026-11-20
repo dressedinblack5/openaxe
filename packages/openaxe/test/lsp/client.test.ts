@@ -22,13 +22,12 @@ describe("LSPClient interop", () => {
 
     await withTestInstance({
       directory: tmp.path,
-      fn: async (ctx) => {
+      fn: async () => {
         const client = await LSPClient.create({
           serverID: "fake",
           server: handle as unknown as LSPServer.Handle,
           root: tmp.path,
           directory: tmp.path,
-          instance: ctx,
         })
 
         await client.connection.sendNotification("test/trigger", {
@@ -48,13 +47,12 @@ describe("LSPClient interop", () => {
 
     await withTestInstance({
       directory: tmp.path,
-      fn: async (ctx) => {
+      fn: async () => {
         const client = await LSPClient.create({
           serverID: "fake",
           server: handle as unknown as LSPServer.Handle,
           root: tmp.path,
           directory: tmp.path,
-          instance: ctx,
         })
 
         await client.connection.sendNotification("test/trigger", {
@@ -74,13 +72,12 @@ describe("LSPClient interop", () => {
 
     await withTestInstance({
       directory: tmp.path,
-      fn: async (ctx) => {
+      fn: async () => {
         const client = await LSPClient.create({
           serverID: "fake",
           server: handle as unknown as LSPServer.Handle,
           root: tmp.path,
           directory: tmp.path,
-          instance: ctx,
         })
 
         await client.connection.sendNotification("test/trigger", {
@@ -100,13 +97,12 @@ describe("LSPClient interop", () => {
 
     await withTestInstance({
       directory: tmp.path,
-      fn: async (ctx) => {
+      fn: async () => {
         const client = await LSPClient.create({
           serverID: "fake",
           server: handle as unknown as LSPServer.Handle,
           root: tmp.path,
           directory: tmp.path,
-          instance: ctx,
         })
 
         const params = await client.connection.sendRequest<any>("test/get-initialize-params", {})
@@ -130,7 +126,7 @@ describe("LSPClient interop", () => {
 
     await withTestInstance({
       directory: tmp.path,
-      fn: async (ctx) => {
+      fn: async () => {
         const client = await LSPClient.create({
           serverID: "fake",
           server: {
@@ -139,7 +135,6 @@ describe("LSPClient interop", () => {
           },
           root: tmp.path,
           directory: tmp.path,
-          instance: ctx,
         })
 
         const response = await client.connection.sendRequest<any[]>("test/request-configuration", {
@@ -161,13 +156,12 @@ describe("LSPClient interop", () => {
 
     await withTestInstance({
       directory: tmp.path,
-      fn: async (ctx) => {
+      fn: async () => {
         const client = await LSPClient.create({
           serverID: "fake",
           server: handle as unknown as LSPServer.Handle,
           root: tmp.path,
           directory: tmp.path,
-          instance: ctx,
         })
 
         await client.notify.open({ path: file })
@@ -205,13 +199,12 @@ describe("LSPClient interop", () => {
 
     await withTestInstance({
       directory: tmp.path,
-      fn: async (ctx) => {
+      fn: async () => {
         const client = await LSPClient.create({
           serverID: "fake",
           server: handle as unknown as LSPServer.Handle,
           root: tmp.path,
           directory: tmp.path,
-          instance: ctx,
         })
 
         const version = await client.notify.open({ path: file })
@@ -244,6 +237,51 @@ describe("LSPClient interop", () => {
     })
   }, 90_000)
 
+  test("document mode waits for push diagnostics published after the initial poll", async () => {
+    const handle = spawnFakeServer() as any
+    await using tmp = await tmpdir()
+    const file = path.join(tmp.path, "client.ts")
+    await Bun.write(file, "const x = 1\n")
+
+    await withTestInstance({
+      directory: tmp.path,
+      fn: async () => {
+        const client = await LSPClient.create({
+          serverID: "fake",
+          server: handle as unknown as LSPServer.Handle,
+          root: tmp.path,
+          directory: tmp.path,
+        })
+
+        const version = await client.notify.open({ path: file })
+        const wait = client.waitForDiagnostics({ path: file, version, mode: "document" })
+        // Real servers publish after project load, not synchronously inside didOpen.
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        await client.connection.sendNotification("test/publish-diagnostics", {
+          uri: pathToFileURL(file).href,
+          version,
+          diagnostics: [
+            {
+              range: {
+                start: { line: 0, character: 0 },
+                end: { line: 0, character: 5 },
+              },
+              message: "delayed push diagnostic",
+              severity: 1,
+            },
+          ],
+        })
+        await wait
+
+        const diagnostics = client.diagnostics.get(file) ?? []
+        expect(diagnostics).toHaveLength(1)
+        expect(diagnostics[0]?.message).toBe("delayed push diagnostic")
+
+        await client.shutdown()
+      },
+    })
+  }, 90_000)
+
   test("document mode accepts matching push diagnostics published before waiting", async () => {
     const handle = spawnFakeServer() as any
     await using tmp = await tmpdir()
@@ -252,13 +290,12 @@ describe("LSPClient interop", () => {
 
     await withTestInstance({
       directory: tmp.path,
-      fn: async (ctx) => {
+      fn: async () => {
         const client = await LSPClient.create({
           serverID: "fake",
           server: handle as unknown as LSPServer.Handle,
           root: tmp.path,
           directory: tmp.path,
-          instance: ctx,
         })
 
         const version = await client.notify.open({ path: file })
@@ -300,13 +337,12 @@ describe("LSPClient interop", () => {
 
     await withTestInstance({
       directory: tmp.path,
-      fn: async (ctx) => {
+      fn: async () => {
         const client = await LSPClient.create({
           serverID: "fake",
           server: handle as unknown as LSPServer.Handle,
           root: tmp.path,
           directory: tmp.path,
-          instance: ctx,
         })
 
         await client.connection.sendRequest("test/configure-pull-diagnostics", {
@@ -349,13 +385,12 @@ describe("LSPClient interop", () => {
 
     await withTestInstance({
       directory: tmp.path,
-      fn: async (ctx) => {
+      fn: async () => {
         const client = await LSPClient.create({
           serverID: "fake",
           server: handle as unknown as LSPServer.Handle,
           root: tmp.path,
           directory: tmp.path,
-          instance: ctx,
         })
 
         await client.connection.sendRequest("test/configure-pull-diagnostics", {
@@ -403,13 +438,12 @@ describe("LSPClient interop", () => {
 
     await withTestInstance({
       directory: tmp.path,
-      fn: async (ctx) => {
+      fn: async () => {
         const client = await LSPClient.create({
           serverID: "fake",
           server: handle as unknown as LSPServer.Handle,
           root: tmp.path,
           directory: tmp.path,
-          instance: ctx,
         })
 
         await client.connection.sendRequest("test/configure-pull-diagnostics", {
@@ -468,13 +502,12 @@ describe("LSPClient interop", () => {
 
     await withTestInstance({
       directory: tmp.path,
-      fn: async (ctx) => {
+      fn: async () => {
         const client = await LSPClient.create({
           serverID: "fake",
           server: handle as unknown as LSPServer.Handle,
           root: tmp.path,
           directory: tmp.path,
-          instance: ctx,
         })
 
         await client.connection.sendRequest("test/configure-pull-diagnostics", {
