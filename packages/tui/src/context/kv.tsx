@@ -61,6 +61,7 @@ export const { use: useKV, provider: KVProvider } = createSimpleContext({
           .catch((error) => {
             console.error("Failed to write KV state", { error })
           })
+        void write
       },
     }
     return result

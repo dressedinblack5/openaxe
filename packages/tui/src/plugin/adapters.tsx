@@ -293,7 +293,7 @@ export function createTuiApiAdapters(input: Input): Omit<TuiPluginApi, "lifecycl
         return input.kv.get(key, fallback)
       },
       set(key, value) {
-        input.kv.set(key, value)
+        return input.kv.set(key, value)
       },
       get ready() {
         return input.kv.ready

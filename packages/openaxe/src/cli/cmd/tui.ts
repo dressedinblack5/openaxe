@@ -327,7 +327,7 @@ export const TuiCommand = cmd({
       const effectImportsPromise = Promise.all([
         import("effect").then((m) => ({ Effect: m.Effect, Cause: m.Cause })),
         import("../tui/layer").then((m) => ({ run: m.run })),
-        import("@/plugin/tui/runtime").then((m) => ({ createLegacyTuiPluginHost: m.createLegacyTuiPluginHost })),
+        import("@/plugin/tui/runtime"),
       ])
 
       const file = external ? await filePromise : undefined
@@ -348,19 +348,21 @@ export const TuiCommand = cmd({
       }
 
       const [effectImports, { config, pluginOrigins }] = await Promise.all([effectImportsPromise, configPromise])
-      const [{ Effect, Cause }, { run }, { createLegacyTuiPluginHost }] = effectImports
+      const [{ Effect, Cause }, { run }, { createLegacyTuiPluginHost, setReloadHandler }] = effectImports
       mark("deferred-imports")
 
       const reload = () => {
         if (!client) return
         client.call("reload", undefined).catch(() => {})
       }
+      setReloadHandler(reload)
       if (client) process.on("SIGUSR2", reload)
 
       let stopped = false
       const stop = async () => {
         if (stopped) return
         stopped = true
+        setReloadHandler(undefined)
         if (client) process.off("SIGUSR2", reload)
         if (client) await withTimeout(client.call("shutdown", undefined), 5000).catch(() => {})
         else {

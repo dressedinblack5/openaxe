@@ -31,6 +31,7 @@ import { InstanceState } from "@/effect/instance-state"
 import { errorMessage } from "@/util/error"
 import { ConfigPlugin } from "@/config/plugin"
 import { PluginLoader } from "./loader"
+import { PluginEnabled } from "./enabled"
 import { parsePluginSpecifier, pluginSource, readPluginId, readV1Plugin, resolvePluginId, resolveToolsEntrypoint, isRecord } from "./shared"
 import { registerAdapter } from "@/control-plane/adapters"
 import type { WorkspaceAdapter } from "@/control-plane/types"
@@ -110,24 +111,26 @@ function getLegacyPlugins(mod: Record<string, unknown>) {
   return plugin ? [plugin] : []
 }
 
-async function applyPlugin(load: PluginLoader.Loaded, input: PluginInput, hooks: Hooks[]) {
+async function applyPlugin(load: PluginLoader.Loaded, input: PluginInput, hooks: Hooks[], disabled: Set<string>) {
   const pluginResult = readV1Plugin(load.mod, load.spec, "server", "detect")
   if (pluginResult.ok) {
     const plugin = pluginResult.value
-    await resolvePluginId(load.source, load.spec, load.target, readPluginId(plugin.id, load.spec), load.pkg)
+    const id = await resolvePluginId(load.source, load.spec, load.target, readPluginId(plugin.id, load.spec), load.pkg)
+    if (disabled.has(id)) return false
     hooks.push(await (plugin as PluginModule).server(input, load.options))
-    return
+    return true
   }
 
   // If the plugin explicitly exports both server and tui, it's invalid - don't fall through to legacy
   const value = load.mod.default
   if (isRecord(value) && "server" in value && "tui" in value) {
-    return
+    return false
   }
 
   for (const server of getLegacyPlugins(load.mod)) {
     hooks.push(await server(input, load.options))
   }
+  return true
 }
 
 export const layer = Layer.effect(
@@ -217,6 +220,12 @@ export const layer = Layer.effect(
         }
 
         const allowlist = cfg.pluginAllowlist
+        const enabled = yield* Effect.promise(() => PluginEnabled.read())
+        const disabled = new Set(
+          Object.entries(enabled)
+            .filter(([, value]) => !value)
+            .map(([id]) => id),
+        )
 
         const loadBatch = (batch: typeof origins) =>
           Effect.gen(function* () {
@@ -261,11 +270,14 @@ export const layer = Layer.effect(
             for (const load of loaded) {
               if (!load) continue
               const before = hooks.length
+              let applied = false
 
               // Keep plugin execution sequential so hook registration and execution
               // order remains deterministic across plugin runs.
               yield* Effect.tryPromise({
-                try: () => applyPlugin(load, input, hooks),
+                try: async () => {
+                  applied = await applyPlugin(load, input, hooks, disabled)
+                },
                 catch: (err) => {
                   const message = errorMessage(err)
                   return message
@@ -277,6 +289,8 @@ export const layer = Layer.effect(
                   return Effect.void
                 }),
               )
+
+              if (!applied) continue
 
               if (load.pkg) {
                 yield* Effect.tryPromise({
