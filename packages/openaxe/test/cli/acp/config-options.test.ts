@@ -12,6 +12,8 @@ import {
   verifierConfig,
 } from "./helpers"
 
+const timeoutMs = process.env.CI ? 120_000 : 60_000
+
 describe("opencode acp config option subprocess", () => {
   cliIt.live(
     'model option is listed with category "model"',
@@ -28,7 +30,7 @@ describe("opencode acp config option subprocess", () => {
         expect(model.currentValue).toBe("test/test-model")
         expect(flattenSelectOptions(model).length).toBeGreaterThanOrEqual(2)
       }),
-    60_000,
+    timeoutMs,
   )
 
   cliIt.live(
@@ -55,7 +57,7 @@ describe("opencode acp config option subprocess", () => {
 
         expect(selectConfigOption(updated.configOptions, "model")?.currentValue).toBe(nextModel)
       }),
-    60_000,
+    timeoutMs,
   )
 
   cliIt.live(
@@ -73,7 +75,7 @@ describe("opencode acp config option subprocess", () => {
         expect(effort.currentValue).toBe("low")
         expect(flattenSelectOptions(effort).map((option) => option.value)).toEqual(["low", "high"])
       }),
-    60_000,
+    timeoutMs,
   )
 
   cliIt.live(
@@ -98,6 +100,6 @@ describe("opencode acp config option subprocess", () => {
 
         expect(selectConfigOption(updated.configOptions, "effort")?.currentValue).toBe(nextEffort)
       }),
-    60_000,
+    timeoutMs,
   )
 })

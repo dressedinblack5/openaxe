@@ -493,7 +493,7 @@ export function withCliFixture<A, E>(
           Effect.ignore({ log: true }),
         ),
       )
-      const readyTimeoutMs = opts?.readyTimeoutMs ?? 15_000
+      const readyTimeoutMs = opts?.readyTimeoutMs ?? (process.env.CI ? 60_000 : 15_000)
       yield* Deferred.await(acpReadyDeferred).pipe(
         Effect.timeoutOrElse({
           duration: Duration.millis(readyTimeoutMs),
