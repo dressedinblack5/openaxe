@@ -829,9 +829,11 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
     }
 
     const tools = Effect.fn("MCP.tools")(function* () {
-      // Must await: a forked connect leaves the first turn of a cold process with no tools.
-      yield* connectAll().pipe(Effect.ignore)
       const s = yield* InstanceState.get(state)
+      // Serve cached defs immediately; pending servers reconnect in the
+      // background (per-server timeout still applies) so a slow server never
+      // blocks tool listing. Fresh defs land via connectOne + watch.
+      yield* connectAll().pipe(Effect.ignore, Effect.forkIn(scope))
       const result: Record<string, Tool> = {}
 
       const cfg = yield* cfgSvc.get()
