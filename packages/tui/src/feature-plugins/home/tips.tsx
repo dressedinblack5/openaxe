@@ -15,7 +15,7 @@ function View(props: { api: TuiPluginApi; hidden: boolean; show: boolean; connec
         category: "System",
         namespace: "palette",
         run() {
-          props.api.kv.set("tips_hidden", !props.api.kv.get("tips_hidden", false))
+          void props.api.kv.set("tips_hidden", !props.api.kv.get("tips_hidden", false))
           props.api.ui.dialog.clear()
         },
       },

@@ -27,6 +27,7 @@ import {
   type PluginPackage,
   type PluginSource,
 } from "@/plugin/shared"
+import { PluginEnabled } from "@/plugin/enabled"
 import { PluginLoader } from "@/plugin/loader"
 import { PluginMeta } from "@/plugin/meta"
 import { installPlugin as installModulePlugin, patchPluginConfig, readPluginManifest } from "@/plugin/install"
@@ -121,9 +122,14 @@ type RuntimeState = {
 }
 
 const DISPOSE_TIMEOUT_MS = 5000
-const KV_KEY = "plugin_enabled"
 const EMPTY_TUI: TuiPluginModule = {
   tui: async () => {},
+}
+
+let notifyReload: (() => void) | undefined
+
+export function setReloadHandler(handler: (() => void) | undefined) {
+  notifyReload = handler
 }
 
 function fail(message: string, data: Record<string, unknown>) {
@@ -463,26 +469,8 @@ function createPluginScope(load: PluginLoad, id: string, disposeTimeoutMs: numbe
   }
 }
 
-function readPluginEnabledMap(value: unknown) {
-  if (!isRecord(value)) return {}
-  return Object.fromEntries(
-    Object.entries(value).filter((item): item is [string, boolean] => typeof item[1] === "boolean"),
-  )
-}
-
 function pluginEnabledState(state: RuntimeState, config: TuiConfig.Resolved) {
-  const saved = state.api.kv?.get?.(KV_KEY, {})
-  return {
-    ...readPluginEnabledMap(config.plugin_enabled),
-    ...readPluginEnabledMap(saved),
-  }
-}
-
-function writePluginEnabledState(api: Api, id: string, enabled: boolean) {
-  api.kv.set(KV_KEY, {
-    ...readPluginEnabledMap(api.kv.get(KV_KEY, {})),
-    [id]: enabled,
-  })
+  return PluginEnabled.merge(config.plugin_enabled, state.api.kv?.get?.(PluginEnabled.KEY, {}))
 }
 
 function listPluginStatus(state: RuntimeState): TuiPluginStatus[] {
@@ -498,7 +486,10 @@ function listPluginStatus(state: RuntimeState): TuiPluginStatus[] {
 
 async function deactivatePluginEntry(state: RuntimeState, plugin: PluginEntry, persist: boolean) {
   plugin.enabled = false
-  if (persist) writePluginEnabledState(state.api, plugin.id, false)
+  if (persist) {
+    await PluginEnabled.set(state.api.kv, plugin.id, false)
+    notifyReload?.()
+  }
   if (!plugin.scope) {
     state.view.update({ status: listPluginStatus(state) })
     return true
@@ -512,7 +503,10 @@ async function deactivatePluginEntry(state: RuntimeState, plugin: PluginEntry, p
 
 async function activatePluginEntry(state: RuntimeState, plugin: PluginEntry, persist: boolean) {
   plugin.enabled = true
-  if (persist) writePluginEnabledState(state.api, plugin.id, true)
+  if (persist) {
+    await PluginEnabled.set(state.api.kv, plugin.id, true)
+    notifyReload?.()
+  }
   if (plugin.scope) {
     state.view.update({ status: listPluginStatus(state) })
     return true

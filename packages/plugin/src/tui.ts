@@ -363,7 +363,7 @@ export type TuiTheme = {
 
 export type TuiKV = {
   get: <Value = unknown>(key: string, fallback?: Value) => Value
-  set: (key: string, value: unknown) => void
+  set: (key: string, value: unknown) => void | Promise<void>
   readonly ready: boolean
 }
 
