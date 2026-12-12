@@ -696,7 +696,7 @@ function DiffViewer(props: { api: TuiPluginApi }) {
         const next = !fileTreeEnabled()
         if (!next) setFocus("patches")
         setFileTreeEnabled(next)
-        props.api.kv.set(KV_SHOW_FILE_TREE, next)
+        void props.api.kv.set(KV_SHOW_FILE_TREE, next)
       },
     },
     {
@@ -708,7 +708,7 @@ function DiffViewer(props: { api: TuiPluginApi }) {
         if (!singlePatch()) {
           ensureHighlightedPatchFile()
           setSinglePatch(true)
-          props.api.kv.set(KV_SINGLE_PATCH, true)
+          void props.api.kv.set(KV_SINGLE_PATCH, true)
           scrollSinglePatchToTop()
           return
         }
@@ -722,7 +722,7 @@ function DiffViewer(props: { api: TuiPluginApi }) {
           )
         if (fileIndex !== undefined) selectPatchFile(fileIndex)
         setSinglePatch(false)
-        props.api.kv.set(KV_SINGLE_PATCH, false)
+        void props.api.kv.set(KV_SINGLE_PATCH, false)
         if (fileIndex !== undefined) scrollToPatchFileIndexAfterRender(fileIndex)
       },
     },
@@ -743,7 +743,7 @@ function DiffViewer(props: { api: TuiPluginApi }) {
         setSelectedHunk(undefined)
         const next = view() === "split" ? "unified" : "split"
         setViewOverride(next)
-        props.api.kv.set(KV_VIEW, next)
+        void props.api.kv.set(KV_VIEW, next)
       },
     },
     {
