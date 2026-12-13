@@ -1009,7 +1009,7 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
         hidden: true,
         enabled: process.platform !== "win32",
         run: () => {
-          renderer.suspend()
+          void renderer.suspend()
           process.once("SIGCONT", () => renderer.resume())
           process.kill(0, "SIGTSTP")
         },
