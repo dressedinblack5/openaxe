@@ -164,7 +164,8 @@ export const Info = Schema.Struct({
         description: "Enable automatic compaction when context is full (default: true)",
       }),
       prune: Schema.optional(Schema.Boolean).annotate({
-        description: "Enable pruning of old tool outputs (default: false)",
+        description:
+          "After compaction, prune event history beyond the retained recent tail (default: false). Migrated to the V2 compaction config; the legacy tool-output pruning behavior is removed.",
       }),
       tail_turns: Schema.optional(NonNegativeInt).annotate({
         description:
@@ -186,49 +187,7 @@ export const Info = Schema.Struct({
         description:
           "Compaction trigger threshold: percentage (80%), absolute tokens (10000), or remaining headroom (remaining:5000)",
       }),
-      toolBudgeting: Schema.optional(
-        Schema.Struct({
-          enabled: Schema.optional(Schema.Boolean).annotate({
-            description: "Enable tool output budgeting (default: true)",
-          }),
-          protectChars: Schema.optional(NonNegativeInt).annotate({
-            description: "Characters threshold to trigger budgeting (default: 50000)",
-          }),
-          previewChars: Schema.optional(NonNegativeInt).annotate({
-            description: "Characters to keep as preview (default: 2000)",
-          }),
-        }),
-      ).annotate({
-        description: "Tool output budgeting settings",
-      }),
-      cacheAware: Schema.optional(
-        Schema.Struct({
-          enabled: Schema.optional(Schema.Boolean).annotate({
-            description: "Enable cache-aware token estimation (default: true)",
-          }),
-          reanchorOnResponse: Schema.optional(Schema.Boolean).annotate({
-            description: "Re-anchor token estimate on each provider response (default: true)",
-          }),
-        }),
-      ).annotate({
-        description: "Cache-aware token estimation settings",
-      }),
-      background: Schema.optional(
-        Schema.Struct({
-          enabled: Schema.optional(Schema.Boolean).annotate({
-            description: "Enable background checkpointing of compaction summaries (default: false)",
-          }),
-          checkpointThreshold: Schema.optional(Schema.Number).annotate({
-            description: "Context utilization fraction that triggers pre-computation of a checkpoint (default: 0.60)",
-          }),
-          swapThreshold: Schema.optional(Schema.Number).annotate({
-            description:
-              "Context utilization fraction above which the pre-computed checkpoint is swapped in (default: 0.85)",
-          }),
-        }),
-      ).annotate({
-        description: "Background compaction checkpointing settings",
-      }),
+
     }),
   ),
   experimental: Schema.optional(
