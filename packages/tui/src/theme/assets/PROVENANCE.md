@@ -9,3 +9,10 @@ Copyright (c) 2026 Scaefy):
 
 Contrast/alpha adjustments from openaxe's theme audit (opaque tokens,
 textMuted ratios) are applied on top of the upstream values.
+
+Original openaxe themes (authored in-repo, no upstream):
+
+- `bubblegum.json`
+- `tropical.json`
+- `ultraviolet.json`
+- `solar-flare.json`
