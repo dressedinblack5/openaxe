@@ -34,6 +34,12 @@ type ActiveEntry = {
   rendered: boolean
 }
 
+export function topLevelBlocks(renderable: MarkdownRenderable) {
+  // `blocks` also lists nested blocks (list-item paragraphs share their list's rows),
+  // and `committedBlockCount` counts top-level blocks only - direct children match it.
+  return renderable.blocks.filter((block) => block.renderable?.parent === renderable)
+}
+
 function commitMarkdownBlocks(input: {
   surface: ScrollbackSurface
   renderable: MarkdownRenderable
@@ -46,15 +52,16 @@ function commitMarkdownBlocks(input: {
     return false
   }
 
-  const first = input.renderable._blockStates[input.startBlock]
-  const last = input.renderable._blockStates[input.endBlockExclusive - 1]
+  const blocks = topLevelBlocks(input.renderable)
+  const first = blocks[input.startBlock]?.renderable
+  const last = blocks[input.endBlockExclusive - 1]?.renderable
   if (!first || !last) {
     return false
   }
 
-  const next = input.renderable._blockStates[input.endBlockExclusive]
-  const start = first.renderable.y
-  const end = next ? next.renderable.y : last.renderable.y + last.renderable.height
+  const next = blocks[input.endBlockExclusive]?.renderable
+  const start = first.y
+  const end = next ? next.y : last.y + last.height
 
   input.beforeCommit?.()
   input.surface.commitRows(start, end, {
@@ -63,8 +70,20 @@ function commitMarkdownBlocks(input: {
   return true
 }
 
-function staticBody(commit: StreamCommit, body: RunEntryBody, spaced: number): RunEntryBody {
-  if (spaced === 0 || body.type !== "text") {
+// Completed bash output leads with "\n" (shellOutput); the blank line it
+// names must come from a spacer row, not literal text newlines.
+function staticLeadsWithNewline(commit: StreamCommit, body: RunEntryBody): boolean {
+  return (
+    body.type === "text" &&
+    body.content.startsWith("\n") &&
+    commit.kind === "tool" &&
+    commit.phase === "progress" &&
+    commit.toolState === "completed"
+  )
+}
+
+function staticBody(commit: StreamCommit, body: RunEntryBody): RunEntryBody {
+  if (body.type !== "text") {
     return body
   }
 
@@ -140,7 +159,7 @@ export class RunScrollbackStream {
     }
 
     active.renderable.fg = entryColor(active.commit, theme)
-    active.renderable.syntaxStyle = entrySyntax(active.commit, theme)
+    active.renderable.syntaxStyle = entrySyntax(active.commit, theme, this.renderer.nativeScene)
   }
 
   private createEntry(commit: StreamCommit, body: ActiveBody): ActiveEntry {
@@ -161,7 +180,7 @@ export class RunScrollbackStream {
           ? new CodeRenderable(surface.renderContext, {
               content: "",
               filetype: body.filetype,
-              syntaxStyle: entrySyntax(commit, this.theme),
+              syntaxStyle: entrySyntax(commit, this.theme, this.renderer.nativeScene),
               width: "100%",
               wrapMode: "word",
               drawUnstyledText: false,
@@ -171,10 +190,9 @@ export class RunScrollbackStream {
             })
           : new MarkdownRenderable(surface.renderContext, {
               content: "",
-              syntaxStyle: entrySyntax(commit, this.theme),
+              syntaxStyle: entrySyntax(commit, this.theme, this.renderer.nativeScene),
               width: "100%",
               streaming: true,
-              internalBlockMode: "top-level",
               tableOptions: { widthMode: "content" },
               fg: entryColor(commit, this.theme),
               treeSitterClient: this.treeSitterClient,
@@ -281,7 +299,9 @@ export class RunScrollbackStream {
     renderable.streaming = !done
     await active.surface.settle()
     this.releasePendingThemes()
-    const targetBlockCount = done ? renderable._blockStates.length : renderable._stableBlockCount
+    const topLevelCount = topLevelBlocks(renderable).length
+    const targetBlockCount = done ? topLevelCount : renderable.committedBlockCount
+
     if (targetBlockCount <= active.committedBlocks) {
       return false
     }
@@ -292,7 +312,7 @@ export class RunScrollbackStream {
         renderable,
         startBlock: active.committedBlocks,
         endBlockExclusive: targetBlockCount,
-        trailingNewline: done && targetBlockCount === renderable._blockStates.length ? trailingNewline : false,
+        trailingNewline: done && targetBlockCount === topLevelCount ? trailingNewline : false,
         beforeCommit: () => this.flushPendingSpacer(active),
       })
     ) {
@@ -384,12 +404,12 @@ export class RunScrollbackStream {
 
     const rows = separatorRows(this.rendered, commit, body)
     const spaced = rows || (!this.rendered && this.wrote ? 1 : 0)
-    this.writeSpacer(spaced)
+    this.writeSpacer(spaced + (spaced === 0 && staticLeadsWithNewline(commit, body) ? 1 : 0))
 
     this.renderer.writeToScrollback(
       entryWriter({
         commit,
-        body: staticBody(commit, body, spaced),
+        body: staticBody(commit, body),
         theme: this.theme,
         opts: {
           diffStyle: this.diffStyle,
