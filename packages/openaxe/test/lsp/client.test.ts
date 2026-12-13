@@ -5,6 +5,9 @@ import { tmpdir, withTestInstance } from "../fixture/fixture"
 import { LSPClient } from "@/lsp/client"
 import * as LSPServer from "@/lsp/server"
 
+// Windows CI spawns fake LSP servers much slower; the 90s limit caused timeouts.
+const timeoutMs = process.platform === "win32" ? 180_000 : 90_000
+
 function spawnFakeServer() {
   const { spawn } = require("child_process")
   const serverPath = path.join(__dirname, "../fixture/lsp/fake-lsp-server.js")
@@ -39,7 +42,7 @@ describe("LSPClient interop", () => {
         await client.shutdown()
       },
     })
-  }, 90_000)
+  }, timeoutMs)
 
   test("handles client/registerCapability request", async () => {
     const handle = spawnFakeServer() as any
@@ -64,7 +67,7 @@ describe("LSPClient interop", () => {
         await client.shutdown()
       },
     })
-  }, 90_000)
+  }, timeoutMs)
 
   test("handles client/unregisterCapability request", async () => {
     const handle = spawnFakeServer() as any
@@ -89,7 +92,7 @@ describe("LSPClient interop", () => {
         await client.shutdown()
       },
     })
-  }, 90_000)
+  }, timeoutMs)
 
   test("initialize does not overclaim unsupported diagnostics capabilities", async () => {
     const handle = spawnFakeServer() as any
@@ -112,7 +115,7 @@ describe("LSPClient interop", () => {
         await client.shutdown()
       },
     })
-  }, 90_000)
+  }, timeoutMs)
 
   test("workspace/configuration returns one result per requested item", async () => {
     const handle = spawnFakeServer() as any
@@ -146,7 +149,7 @@ describe("LSPClient interop", () => {
         await client.shutdown()
       },
     })
-  }, 90_000)
+  }, timeoutMs)
 
   test("sends ranged didChange for incremental sync servers", async () => {
     const handle = spawnFakeServer() as any
@@ -189,7 +192,7 @@ describe("LSPClient interop", () => {
         await client.shutdown()
       },
     })
-  }, 90_000)
+  }, timeoutMs)
 
   test("document mode falls back to push diagnostics", async () => {
     const handle = spawnFakeServer() as any
@@ -235,7 +238,7 @@ describe("LSPClient interop", () => {
         await client.shutdown()
       },
     })
-  }, 90_000)
+  }, timeoutMs)
 
   test("document mode waits for push diagnostics published after the initial poll", async () => {
     const handle = spawnFakeServer() as any
@@ -280,7 +283,7 @@ describe("LSPClient interop", () => {
         await client.shutdown()
       },
     })
-  }, 90_000)
+  }, timeoutMs)
 
   test("document mode accepts matching push diagnostics published before waiting", async () => {
     const handle = spawnFakeServer() as any
@@ -327,7 +330,7 @@ describe("LSPClient interop", () => {
         await client.shutdown()
       },
     })
-  }, 90_000)
+  }, timeoutMs)
 
   test("document mode waits for pull diagnostics", async () => {
     const handle = spawnFakeServer() as any
@@ -375,7 +378,7 @@ describe("LSPClient interop", () => {
         await client.shutdown()
       },
     })
-  }, 90_000)
+  }, timeoutMs)
 
   test("document mode does not wait for the slowest pull identifier after current-file diagnostics arrive", async () => {
     const handle = spawnFakeServer() as any
@@ -426,7 +429,7 @@ describe("LSPClient interop", () => {
         await client.shutdown()
       },
     })
-  }, 90_000)
+  }, timeoutMs)
 
   test("full mode includes workspace pull diagnostics", async () => {
     const handle = spawnFakeServer() as any
@@ -492,7 +495,7 @@ describe("LSPClient interop", () => {
         await client.shutdown()
       },
     })
-  }, 90_000)
+  }, timeoutMs)
 
   test("full mode treats an empty workspace pull response as handled", async () => {
     const handle = spawnFakeServer() as any
@@ -527,5 +530,5 @@ describe("LSPClient interop", () => {
         await client.shutdown()
       },
     })
-  }, 90_000)
+  }, timeoutMs)
 })
