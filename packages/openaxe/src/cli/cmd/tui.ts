@@ -539,7 +539,7 @@ export const TuiCommand = cmd({
           return
         }
         mark("run-complete")
-        report()
+        await report()
       } finally {
         await stop()
       }

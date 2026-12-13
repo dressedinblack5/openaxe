@@ -1,6 +1,6 @@
 process.title = "openaxe"
 
-import { mark } from "./cli/startup-timing"
+import { mark, report } from "./cli/startup-timing"
 mark("process-start")
 import yargs from "yargs"
 import { hideBin } from "yargs/helpers"
@@ -211,5 +211,6 @@ try {
   }
   process.exitCode = 1
 } finally {
+  await report().catch(() => {})
   process.exit()
 }
