@@ -37,15 +37,15 @@
     "neutral-000": "#ffffff",
     "neutral-150": "#ededf3",
 
-    "border-light": "#7073931a",
-    "border-light-subtle": "#7073930f",
-    "border-dark": "#b4b7c81f",
-    "border-dark-subtle": "#b4b7c814",
+    "border-light": "#edeef2",
+    "border-light-subtle": "#f3f4f7",
+    "border-dark": "#24242f",
+    "border-dark-subtle": "#1d1d28",
 
-    "diff-added-light": "#1885541a",
-    "diff-removed-light": "#d032751a",
-    "diff-added-dark": "#77c59933",
-    "diff-removed-dark": "#fc92b433"
+    "diff-added-light": "#e4f0ec",
+    "diff-removed-light": "#f7e7ef",
+    "diff-added-dark": "#253433",
+    "diff-removed-dark": "#3f2a39"
   },
   "theme": {
     "primary": {

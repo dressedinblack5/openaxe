@@ -64,8 +64,8 @@
       "light": "lightFg"
     },
     "textMuted": {
-      "dark": "darkFgMuted",
-      "light": "lightFgMuted"
+      "dark": "#5d7782",
+      "light": "#7a8c95"
     },
     "background": {
       "dark": "darkBg",
