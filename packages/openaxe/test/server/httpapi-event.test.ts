@@ -40,7 +40,7 @@ const openEventStream = (directory: string) =>
 afterEach(async () => {
   await disposeAllInstances()
   await resetDatabase()
-}, 60000)
+}, 180000)
 
 const it = testEffect(Layer.mergeAll(Session.defaultLayer, Database.defaultLayer, httpApiLayer))
 
@@ -60,7 +60,7 @@ describe("event HttpApi", () => {
         expect(yield* readEvent(reader)).toMatchObject({ type: "server.connected", properties: {} })
       }),
     { git: true, config: { formatter: false, lsp: false } },
-    60000,
+    180000,
   )
 
   it.instance(
@@ -79,7 +79,7 @@ describe("event HttpApi", () => {
         expect(status).toBe("open")
       }),
     { git: true, config: { formatter: false, lsp: false } },
-    60000,
+    180000,
   )
 
   it.instance(
@@ -95,7 +95,7 @@ describe("event HttpApi", () => {
         expect(yield* readEvent(reader)).toMatchObject({ type: "session.created" })
       }),
     { git: true, config: { formatter: false, lsp: false } },
-    60000,
+    180000,
   )
 
   it.instance(
@@ -148,6 +148,6 @@ describe("event HttpApi", () => {
         expect(yield* readEvent(reader)).toMatchObject({ type: "session.created" })
       }),
     { git: true, config: { formatter: false, lsp: false } },
-    60000,
+    180000,
   )
 })

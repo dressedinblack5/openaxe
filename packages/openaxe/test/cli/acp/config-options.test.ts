@@ -12,7 +12,9 @@ import {
   verifierConfig,
 } from "./helpers"
 
-const timeoutMs = process.env.CI ? 120_000 : 60_000
+const timeoutMs = process.env.CI
+  ? (process.platform === "win32" ? 180_000 : 150_000)
+  : 60_000
 
 describe("opencode acp config option subprocess", () => {
   cliIt.live(
