@@ -72,12 +72,19 @@ export const layer = Layer.effect(
       }
       const provider = providerOpt.value
 
-      const model = yield* provider.getModel(ProviderV2.ID.make(input.providerID), ModelV2.ID.make(input.modelID)).pipe(
-        Effect.tapError(() =>
-          Effect.logWarning("compressor: model not found", { providerID: input.providerID, modelID: input.modelID }),
-        ),
-        Effect.catch(() => Effect.succeed(undefined)),
-      )
+      const tryModel = (providerID: string, modelID: string) =>
+        provider.getModel(ProviderV2.ID.make(providerID), ModelV2.ID.make(modelID)).pipe(
+          Effect.tapError(() => Effect.logWarning("compressor: model not found", { providerID, modelID })),
+          Effect.catch(() => Effect.succeed(undefined)),
+        )
+      const override = cfg.experimental?.compressor?.model
+      const slash = override?.indexOf("/") ?? -1
+      const model =
+        (override && slash > 0
+          ? yield* tryModel(override.slice(0, slash), override.slice(slash + 1))
+          : override
+            ? yield* tryModel(input.providerID, override)
+            : undefined) ?? (yield* tryModel(input.providerID, input.modelID))
       if (!model) return emptyResult
 
       const info = yield* provider.getProvider(ProviderV2.ID.make(input.providerID)).pipe(
