@@ -92,7 +92,7 @@ export function fake(override: Partial<Provider.Interface> & { model?: Provider.
         registerCustomModel: Effect.fn("TestProvider.registerCustomModel")(() =>
           Effect.die(new Error("ProviderTest.registerCustomModel not configured")),
         ),
-        validateApiKeys: Effect.fn("TestProvider.validateApiKeys")(() =>
+        checkApiKeysConfigured: Effect.fn("TestProvider.checkApiKeysConfigured")(() =>
           Effect.succeed({}),
         ),
         refreshRuntimeCatalog: Effect.fn("TestProvider.refreshRuntimeCatalog")(() => Effect.void),
