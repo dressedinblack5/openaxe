@@ -45,6 +45,7 @@
     "./ui/spinner": "./src/ui/spinner.ts",
     "./ui/toast": "./src/ui/toast.tsx",
     "./component/spinner": "./src/component/spinner.tsx",
+    "./component/spinner-renderable": "./src/component/spinner-renderable.ts",
     "./theme/color": "./src/theme/color.ts"
   },
   "dependencies": {
@@ -59,7 +60,6 @@
     "effect": "catalog:",
     "fuzzysort": "catalog:",
     "open": "10.1.2",
-    "opentui-spinner": "catalog:",
     "strip-ansi": "7.1.2",
     "solid-js": "catalog:"
   },

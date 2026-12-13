@@ -27,9 +27,9 @@
     "zod": "4.6.7"
   },
   "peerDependencies": {
-    "@opentui/core": ">=0.4.2",
-    "@opentui/keymap": ">=0.4.2",
-    "@opentui/solid": ">=0.4.2"
+    "@opentui/core": ">=0.9.17",
+    "@opentui/keymap": ">=0.9.17",
+    "@opentui/solid": ">=0.9.17"
   },
   "peerDependenciesMeta": {
     "@opentui/core": {
@@ -43,9 +43,9 @@
     }
   },
   "devDependencies": {
-    "@opentui/core": "0.4.2",
-    "@opentui/keymap": "0.4.2",
-    "@opentui/solid": "0.4.2",
+    "@opentui/core": "0.9.17",
+    "@opentui/keymap": "0.9.17",
+    "@opentui/solid": "0.9.17",
     "@tsconfig/node22": "22.0.2",
     "@types/bun": "catalog:",
     "@types/node": "24.12.2",
