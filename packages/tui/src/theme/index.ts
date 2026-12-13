@@ -5,6 +5,7 @@ import ayu from "./assets/ayu.json" with { type: "json" }
 import carbonfox from "./assets/carbonfox.json" with { type: "json" }
 import catppuccinFrappe from "./assets/catppuccin-frappe.json" with { type: "json" }
 import catppuccinMacchiato from "./assets/catppuccin-macchiato.json" with { type: "json" }
+import catppuccinLatte from "./assets/catppuccin-latte.json" with { type: "json" }
 import catppuccin from "./assets/catppuccin.json" with { type: "json" }
 import cobalt2 from "./assets/cobalt2.json" with { type: "json" }
 import cursor from "./assets/cursor.json" with { type: "json" }
@@ -18,6 +19,7 @@ import lucentOrng from "./assets/lucent-orng.json" with { type: "json" }
 import material from "./assets/material.json" with { type: "json" }
 import matrix from "./assets/matrix.json" with { type: "json" }
 import mercury from "./assets/mercury.json" with { type: "json" }
+import milkshakeRaspberry from "./assets/milkshake-raspberry.json" with { type: "json" }
 import monokai from "./assets/monokai.json" with { type: "json" }
 import nightowl from "./assets/nightowl.json" with { type: "json" }
 import nord from "./assets/nord.json" with { type: "json" }
@@ -32,6 +34,7 @@ import synthwave84 from "./assets/synthwave84.json" with { type: "json" }
 import tokyonight from "./assets/tokyonight.json" with { type: "json" }
 import vercel from "./assets/vercel.json" with { type: "json" }
 import vesper from "./assets/vesper.json" with { type: "json" }
+import vividLight from "./assets/vivid-light.json" with { type: "json" }
 import zenburn from "./assets/zenburn.json" with { type: "json" }
 
 export type Theme = {
@@ -133,6 +136,7 @@ export const DEFAULT_THEMES: Record<string, ThemeJson> = {
   catppuccin,
   ["catppuccin-frappe"]: catppuccinFrappe,
   ["catppuccin-macchiato"]: catppuccinMacchiato,
+  ["catppuccin-latte"]: catppuccinLatte,
   cobalt2,
   cursor,
   dracula,
@@ -144,6 +148,7 @@ export const DEFAULT_THEMES: Record<string, ThemeJson> = {
   material,
   matrix,
   mercury,
+  ["milkshake-raspberry"]: milkshakeRaspberry,
   monokai,
   nightowl,
   nord,
@@ -159,6 +164,7 @@ export const DEFAULT_THEMES: Record<string, ThemeJson> = {
   tokyonight,
   vesper,
   vercel,
+  ["vivid-light"]: vividLight,
   zenburn,
   carbonfox,
 }
@@ -293,6 +299,53 @@ export function resolveTheme(theme: ThemeJson, mode: "dark" | "light") {
 
   // Handle thinkingOpacity - optional with default of 0.6
   const thinkingOpacity = theme.theme.thinkingOpacity ?? 0.6
+
+  // Contrast floors (dark locked by test, light benefits too): supplementary
+  // ink blends toward `text` until it clears its floor against its ground.
+  // Hue is preserved; only lightness moves. Skipped for translucent tokens.
+  const luminance = (c: RGBA) => {
+    const f = (v: number) => (v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))
+    return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b)
+  }
+  const contrast = (a: RGBA, b: RGBA) => {
+    const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+    return (hi + 0.05) / (lo + 0.05)
+  }
+  const blend = (from: RGBA, to: RGBA, t: number) =>
+    RGBA.fromValues(from.r + (to.r - from.r) * t, from.g + (to.g - from.g) * t, from.b + (to.b - from.b) * t, from.a)
+  function contrastFloor(key: ThemeColor, grounds: ThemeColor[], min: number) {
+    const fg = resolved[key]
+    const text = resolved.text
+    if (!fg || !text || fg.a < 0.99) return
+    const solid = grounds.flatMap((g) => {
+      const bg = resolved[g]
+      return bg && bg.a >= 0.99 ? [bg] : []
+    })
+    if (solid.length === 0) return
+    for (let step = 1; step <= 20; step++) {
+      const mixed = blend(fg, text, step / 20)
+      if (solid.every((bg) => contrast(mixed, bg) >= min)) {
+        resolved[key] = mixed
+        return
+      }
+    }
+    resolved[key] = text
+  }
+  contrastFloor("textMuted", ["background", "backgroundPanel", "backgroundElement", "backgroundMenu"], 3)
+  contrastFloor("syntaxComment", ["background", "backgroundPanel"], 3)
+  for (const key of ["syntaxKeyword", "syntaxString", "syntaxFunction", "syntaxNumber", "syntaxType", "syntaxVariable", "syntaxOperator", "syntaxPunctuation"] as const)
+    contrastFloor(key, ["background"], 4.5)
+  contrastFloor("markdownText", ["background"], 4.5)
+  contrastFloor("markdownCode", ["backgroundElement"], 4.5)
+  contrastFloor("markdownCodeBlock", ["backgroundPanel"], 4.5)
+  contrastFloor("markdownHeading", ["background"], 3)
+  contrastFloor("markdownLink", ["background"], 3)
+  for (const key of ["error", "success", "warning", "info", "secondary", "primary", "accent"] as const) contrastFloor(key, ["background"], 3)
+  contrastFloor("border", ["background"], 1.3)
+  contrastFloor("borderActive", ["background"], 2)
+  contrastFloor("diffAdded", ["diffAddedBg"], 3)
+  contrastFloor("diffRemoved", ["diffRemovedBg"], 3)
+  contrastFloor("diffContext", ["diffContextBg"], 3)
 
   // oxlint-disable-next-line typescript-eslint/no-unsafe-type-assertion -- assembled Theme carries optional resolved fields; cast keeps the contract type
   return {
