@@ -1,7 +1,8 @@
-import { SyntaxStyle, RGBA, type TerminalColors } from "@opentui/core"
+import { SyntaxStyle, RGBA, type NativeResourceOwner, type TerminalColors } from "@opentui/core"
 import { ansiToRgba, tint } from "./color"
 import aura from "./assets/aura.json" with { type: "json" }
 import ayu from "./assets/ayu.json" with { type: "json" }
+import bubblegum from "./assets/bubblegum.json" with { type: "json" }
 import carbonfox from "./assets/carbonfox.json" with { type: "json" }
 import catppuccinFrappe from "./assets/catppuccin-frappe.json" with { type: "json" }
 import catppuccinMacchiato from "./assets/catppuccin-macchiato.json" with { type: "json" }
@@ -29,9 +30,12 @@ import orng from "./assets/orng.json" with { type: "json" }
 import osakaJade from "./assets/osaka-jade.json" with { type: "json" }
 import palenight from "./assets/palenight.json" with { type: "json" }
 import rosepine from "./assets/rosepine.json" with { type: "json" }
+import solarFlare from "./assets/solar-flare.json" with { type: "json" }
 import solarized from "./assets/solarized.json" with { type: "json" }
 import synthwave84 from "./assets/synthwave84.json" with { type: "json" }
 import tokyonight from "./assets/tokyonight.json" with { type: "json" }
+import tropical from "./assets/tropical.json" with { type: "json" }
+import ultraviolet from "./assets/ultraviolet.json" with { type: "json" }
 import vercel from "./assets/vercel.json" with { type: "json" }
 import vesper from "./assets/vesper.json" with { type: "json" }
 import vividLight from "./assets/vivid-light.json" with { type: "json" }
@@ -133,6 +137,7 @@ export type ThemeJson = {
 export const DEFAULT_THEMES: Record<string, ThemeJson> = {
   aura,
   ayu,
+  bubblegum,
   catppuccin,
   ["catppuccin-frappe"]: catppuccinFrappe,
   ["catppuccin-macchiato"]: catppuccinMacchiato,
@@ -159,9 +164,12 @@ export const DEFAULT_THEMES: Record<string, ThemeJson> = {
   ["lucent-orng"]: lucentOrng,
   palenight,
   rosepine,
+  ["solar-flare"]: solarFlare,
   solarized,
   synthwave84,
   tokyonight,
+  tropical,
+  ultraviolet,
   vesper,
   vercel,
   ["vivid-light"]: vividLight,
@@ -555,11 +563,11 @@ function generateMutedTextColor(bg: RGBA, isDark: boolean): RGBA {
   return RGBA.fromInts(grayValue, grayValue, grayValue)
 }
 
-export function generateSyntax(theme: Theme) {
-  return SyntaxStyle.fromTheme(getSyntaxRules(theme))
+export function generateSyntax(theme: Theme, owner: NativeResourceOwner) {
+  return SyntaxStyle.fromTheme(getSyntaxRules(theme), owner)
 }
 
-export function generateSubtleSyntax(theme: Theme, overrides?: SyntaxStyleOverrides) {
+export function generateSubtleSyntax(theme: Theme, owner: NativeResourceOwner, overrides?: SyntaxStyleOverrides) {
   const rules = getSyntaxRules(theme)
   return SyntaxStyle.fromTheme(
     rules.map((rule) => {
@@ -582,6 +590,7 @@ export function generateSubtleSyntax(theme: Theme, overrides?: SyntaxStyleOverri
       }
       return rule
     }),
+    owner,
   )
 }
 
