@@ -9,6 +9,7 @@ import {
   type ScrollBoxRenderable,
 } from "@opentui/core"
 import { LANGUAGE_EXTENSIONS } from "../../util/filetype"
+import { scheduleFrame } from "../../util/signal"
 import { useBindings, useCommandShortcut } from "../../keymap"
 import { useTheme } from "../../context/theme"
 import { useRenderer, useTerminalDimensions } from "@opentui/solid"
@@ -249,7 +250,7 @@ function DiffViewer(props: { api: TuiPluginApi }) {
   }
 
   const scrollPatchNodeToTop = (patchNode: BoxRenderable) => {
-    requestAnimationFrame(() => {
+    scheduleFrame(() => {
       if (!scroll) return
       const scrollDelta = patchNode.y - scroll.viewport.y
       const contentY = scroll.scrollTop + scrollDelta
@@ -359,7 +360,7 @@ function DiffViewer(props: { api: TuiPluginApi }) {
       const edge = offset === 1 ? all[window.end]?.fileIndex : all[window.start - 1]?.fileIndex
       if (edge === undefined) return
       setPatchAnchor(edge)
-      requestAnimationFrame(() => {
+      scheduleFrame(() => {
         jumpRelativeHunk(offset)
       })
       return
@@ -415,10 +416,10 @@ function DiffViewer(props: { api: TuiPluginApi }) {
 
   const scrollToPatchFileIndexAfterRender = (fileIndex: number) => {
     setPendingPatchScrollFileIndex(fileIndex)
-    requestAnimationFrame(() => {
+    scheduleFrame(() => {
       const patchNode = patchNodeByFileIndex.get(fileIndex)
       if (patchNode) scrollPatchNodeToTop(patchNode)
-      requestAnimationFrame(() => {
+      scheduleFrame(() => {
         const patchNode = patchNodeByFileIndex.get(fileIndex)
         if (patchNode) scrollPatchNodeToTop(patchNode)
         setPendingPatchScrollFileIndex(undefined)
@@ -427,14 +428,14 @@ function DiffViewer(props: { api: TuiPluginApi }) {
   }
 
   const scrollSinglePatchToTop = () => {
-    requestAnimationFrame(() => {
+    scheduleFrame(() => {
       scroll?.scrollTo(0)
-      requestAnimationFrame(() => scroll?.scrollTo(0))
+      scheduleFrame(() => scroll?.scrollTo(0))
     })
   }
 
   const measurePatchFiller = () => {
-    requestAnimationFrame(() => {
+    scheduleFrame(() => {
       if (!scroll) return
       const entries = visiblePatchFiles()
         .map((entry) => patchNodeByFileIndex.get(entry.fileIndex))
@@ -455,9 +456,9 @@ function DiffViewer(props: { api: TuiPluginApi }) {
     patchNodeByFileIndex.set(fileIndex, element)
     measurePatchFiller()
     if (pendingPatchScrollFileIndex() !== fileIndex) return
-    requestAnimationFrame(() => {
+    scheduleFrame(() => {
       scrollPatchNodeToTop(element)
-      requestAnimationFrame(() => {
+      scheduleFrame(() => {
         scrollPatchNodeToTop(element)
         setPendingPatchScrollFileIndex(undefined)
       })

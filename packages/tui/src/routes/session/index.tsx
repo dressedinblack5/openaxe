@@ -22,6 +22,7 @@ import { useEvent } from "../../context/event"
 import { SplitBorder } from "../../ui/border"
 import { useTuiPaths, useTuiTerminalEnvironment } from "../../context/runtime"
 import { Spinner } from "../../component/spinner"
+import { scheduleFrame } from "../../util/signal"
 import { createSyntaxStyleMemo, generateSubtleSyntax, selectedForeground, useTheme } from "../../context/theme"
 import { BoxRenderable, ScrollBoxRenderable, addDefaultParsers, TextAttributes, RGBA } from "@opentui/core"
 import { Prompt, type PromptRef } from "../../component/prompt"
@@ -263,7 +264,6 @@ export function Session() {
   const [showAssistantMetadata, _setShowAssistantMetadata] = kv.signal("assistant_metadata_visibility", true)
   const [showScrollbar, setShowScrollbar] = kv.signal("scrollbar_visible", false)
   const [diffWrapMode] = kv.signal<"word" | "none">("diff_wrap_mode", "word")
-  const [_animationsEnabled, _setAnimationsEnabled] = kv.signal("animations_enabled", true)
   const [showGenericToolOutput, setShowGenericToolOutput] = kv.signal("generic_tool_output_visibility", false)
 
   const wide = createMemo(() => dimensions().width > 120)
@@ -430,7 +430,7 @@ export function Session() {
     if (!scroll || scroll.isDestroyed) return
     const previousHeight = scroll.scrollHeight
     setVisibleMessageCount((count) => Math.min(messages().length, count + MESSAGE_WINDOW_STEP))
-    requestAnimationFrame(() => {
+    scheduleFrame(() => {
       if (!scroll || scroll.isDestroyed) return
       scroll.scrollBy(scroll.scrollHeight - previousHeight)
     })
