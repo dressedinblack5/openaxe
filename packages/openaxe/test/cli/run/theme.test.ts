@@ -1,5 +1,6 @@
-import { expect, test } from "bun:test"
+import { afterEach, expect, test } from "bun:test"
 import { RGBA, type CliRenderer, type TerminalColors } from "@opentui/core"
+import { createTestRenderer } from "@opentui/core/testing"
 import { RUN_THEME_FALLBACK, generateSystem, resolveRunTheme, resolveTheme } from "@/cli/cmd/run/theme"
 
 const palette = ["#15161e", "#f7768e", "#9ece6a", "#e0af68", "#7aa2f7", "#bb9af7", "#7dcfff", "#c0caf5"] as const
@@ -19,15 +20,26 @@ function terminalColors(input: Partial<TerminalColors> = {}): TerminalColors {
   }
 }
 
-function renderer(
+const active: CliRenderer[] = []
+
+afterEach(() => {
+  for (const renderer of active.splice(0)) {
+    renderer.destroy()
+  }
+})
+
+async function renderer(
   input: {
     themeMode?: "dark" | "light"
     colors?: TerminalColors
     fail?: boolean
   } = {},
 ) {
+  const probe = await createTestRenderer({ width: 80, height: 24 })
+  active.push(probe.renderer)
   return {
     themeMode: input.themeMode,
+    nativeScene: probe.renderer.nativeScene,
     getPalette: async () => {
       if (input.fail) {
         throw new Error("boom")
@@ -59,11 +71,11 @@ function spread(color: RGBA) {
 }
 
 test("falls back when palette lookup fails", async () => {
-  expect(await resolveRunTheme(renderer({ fail: true }))).toBe(RUN_THEME_FALLBACK)
+  expect(await resolveRunTheme(await renderer({ fail: true }))).toBe(RUN_THEME_FALLBACK)
 })
 
 test("returns syntax styles and indexed splash colors", async () => {
-  const theme = await resolveRunTheme(renderer({ themeMode: "dark" }))
+  const theme = await resolveRunTheme(await renderer({ themeMode: "dark" }))
 
   try {
     expect(theme.block.syntax).toBeDefined()
@@ -91,7 +103,7 @@ test("keeps footer surfaces exact while scrollback stays palette matched", async
     defaultBackground: "#0f172a",
     defaultForeground: "#e2e8f0",
   })
-  const theme = await resolveRunTheme(renderer({ themeMode: "dark", colors }))
+  const theme = await resolveRunTheme(await renderer({ themeMode: "dark", colors }))
   const exact = resolveTheme(generateSystem(colors, "dark"), "dark")
 
   try {
@@ -112,8 +124,8 @@ test("uses refreshed background brightness when cached renderer mode is stale", 
     defaultBackground: "#fbf1c7",
     defaultForeground: "#3c3836",
   })
-  const stale = await resolveRunTheme(renderer({ themeMode: "dark", colors }))
-  const light = await resolveRunTheme(renderer({ themeMode: "light", colors }))
+  const stale = await resolveRunTheme(await renderer({ themeMode: "dark", colors }))
+  const light = await resolveRunTheme(await renderer({ themeMode: "light", colors }))
 
   try {
     expect(expectRgba(stale.footer.surface).toInts()).toEqual(expectRgba(light.footer.surface).toInts())
@@ -131,8 +143,8 @@ test("keeps renderer mode when refreshed default background is unavailable", asy
     defaultBackground: null,
     palette: ["#000000", ...terminalColors().palette.slice(1)],
   }
-  const light = await resolveRunTheme(renderer({ themeMode: "light", colors }))
-  const dark = await resolveRunTheme(renderer({ themeMode: "dark", colors }))
+  const light = await resolveRunTheme(await renderer({ themeMode: "light", colors }))
+  const dark = await resolveRunTheme(await renderer({ themeMode: "dark", colors }))
 
   try {
     expect(expectRgba(light.footer.surface).toInts()).not.toEqual(expectRgba(dark.footer.surface).toInts())
