@@ -1,0 +1,61 @@
+{
+  "$schema": "https://openaxe.ai/desktop-theme.json",
+  "name": "Solar Flare",
+  "id": "solar-flare",
+  "light": {
+    "palette": {
+      "neutral": "#fff3e4",
+      "ink": "#1d100a",
+      "primary": "#ff6b35",
+      "accent": "#ff476f",
+      "success": "#a3e635",
+      "warning": "#ffb020",
+      "error": "#ff5252",
+      "info": "#2dd4bf",
+      "diffAdd": "#a3e635",
+      "diffDelete": "#ff6b5e"
+    }
+  },
+  "dark": {
+    "palette": {
+      "neutral": "#1d100a",
+      "ink": "#fff3e4",
+      "primary": "#ff6b35",
+      "accent": "#ff476f",
+      "success": "#a3e635",
+      "warning": "#ffb020",
+      "error": "#ff5252",
+      "info": "#2dd4bf",
+      "diffAdd": "#a3e635",
+      "diffDelete": "#ff6b5e"
+    },
+    "overrides": {
+      "text-weak": "#cf9a76",
+      "syntax-comment": "#cf9a76",
+      "syntax-keyword": "#ff7a45",
+      "syntax-string": "#d9f99d",
+      "syntax-primitive": "#ffc53d",
+      "syntax-variable": "#fff3e4",
+      "syntax-property": "#ff476f",
+      "syntax-type": "#2dd4bf",
+      "syntax-constant": "#ff8fab",
+      "syntax-operator": "#ff6b35",
+      "syntax-punctuation": "#ffe8d1",
+      "syntax-object": "#fff3e4",
+      "markdown-heading": "#ff6b35",
+      "markdown-text": "#fff3e4",
+      "markdown-link": "#ffc53d",
+      "markdown-link-text": "#ff476f",
+      "markdown-code": "#d9f99d",
+      "markdown-block-quote": "#e0aa84",
+      "markdown-emph": "#ffb020",
+      "markdown-strong": "#ff476f",
+      "markdown-horizontal-rule": "#9c5a3c",
+      "markdown-list-item": "#ff6b35",
+      "markdown-list-enumeration": "#ffc53d",
+      "markdown-image": "#ffc53d",
+      "markdown-image-text": "#ff476f",
+      "markdown-code-block": "#fff3e4"
+    }
+  }
+}
