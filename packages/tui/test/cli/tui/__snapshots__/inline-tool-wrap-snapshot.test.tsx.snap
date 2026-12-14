@@ -69,7 +69,7 @@ exports[`TUI inline tool wrapping separates after a multi-line task row 1`] = `
 
 exports[`TUI inline tool wrapping separates a task row from a preceding inline detail 1`] = `
 "   → Read src/cli/cmd/tui/routes/session/index.tsx
-   ↳ Loaded src/cli/cmd/tui/routes/session/tools.tsx
+      ↳ Loaded src/cli/cmd/tui/routes/session/tools.tsx
 
    ✓ Explore Task — Inspect active task spacing
      ↳ 1 toolcall · 501ms"

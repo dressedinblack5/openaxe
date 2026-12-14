@@ -1,0 +1,61 @@
+{
+  "$schema": "https://openaxe.ai/desktop-theme.json",
+  "name": "Ultraviolet",
+  "id": "ultraviolet",
+  "light": {
+    "palette": {
+      "neutral": "#f4efff",
+      "ink": "#120826",
+      "primary": "#a855f7",
+      "accent": "#f472b6",
+      "success": "#4ade80",
+      "warning": "#fbbf24",
+      "error": "#fb7185",
+      "info": "#818cf8",
+      "diffAdd": "#4ade80",
+      "diffDelete": "#fb7185"
+    }
+  },
+  "dark": {
+    "palette": {
+      "neutral": "#120826",
+      "ink": "#f4efff",
+      "primary": "#a855f7",
+      "accent": "#f472b6",
+      "success": "#4ade80",
+      "warning": "#fbbf24",
+      "error": "#fb7185",
+      "info": "#818cf8",
+      "diffAdd": "#4ade80",
+      "diffDelete": "#fb7185"
+    },
+    "overrides": {
+      "text-weak": "#a78bca",
+      "syntax-comment": "#a78bca",
+      "syntax-keyword": "#e879f9",
+      "syntax-string": "#fde68a",
+      "syntax-primitive": "#a5b4fc",
+      "syntax-variable": "#f4efff",
+      "syntax-property": "#f472b6",
+      "syntax-type": "#67e8f9",
+      "syntax-constant": "#22d3ee",
+      "syntax-operator": "#f472b6",
+      "syntax-punctuation": "#e9d5ff",
+      "syntax-object": "#f4efff",
+      "markdown-heading": "#a855f7",
+      "markdown-text": "#f4efff",
+      "markdown-link": "#22d3ee",
+      "markdown-link-text": "#f472b6",
+      "markdown-code": "#fde68a",
+      "markdown-block-quote": "#b3a1e8",
+      "markdown-emph": "#fbbf24",
+      "markdown-strong": "#f472b6",
+      "markdown-horizontal-rule": "#6d4fc2",
+      "markdown-list-item": "#a855f7",
+      "markdown-list-enumeration": "#22d3ee",
+      "markdown-image": "#22d3ee",
+      "markdown-image-text": "#f472b6",
+      "markdown-code-block": "#f4efff"
+    }
+  }
+}

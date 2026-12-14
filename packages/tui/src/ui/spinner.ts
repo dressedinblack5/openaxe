@@ -1,6 +1,8 @@
 import type { ColorInput } from "@opentui/core"
 import { RGBA } from "@opentui/core"
-import type { ColorGenerator } from "opentui-spinner"
+import type { SpinnerColorGenerator } from "../component/spinner-renderable"
+
+type ColorGenerator = SpinnerColorGenerator
 
 interface AdvancedGradientOptions {
   colors: ColorInput[]

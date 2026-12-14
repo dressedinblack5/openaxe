@@ -11,7 +11,7 @@
     "darkBlue": "#6ba1e6",
     "darkCyan": "#56b6c2",
     "darkYellow": "#e5c07b",
-    "darkPanelBg": "#2a1a1599",
+    "darkPanelBg": "#19100d",
     "lightStep6": "#d4d4d4",
     "lightStep11": "#8a8a8a",
     "lightStep12": "#1a1a1a",
@@ -22,7 +22,7 @@
     "lightBlue": "#0062d1",
     "lightCyan": "#318795",
     "lightYellow": "#b0851f",
-    "lightPanelBg": "#fff5f099"
+    "lightPanelBg": "#fff9f6"
   },
   "theme": {
     "primary": {
@@ -66,16 +66,16 @@
       "light": "#ffffff"
     },
     "background": {
-      "dark": "transparent",
-      "light": "transparent"
+      "dark": "#19100d",
+      "light": "#fff9f6"
     },
     "backgroundPanel": {
-      "dark": "transparent",
-      "light": "transparent"
+      "dark": "#19100d",
+      "light": "#fff9f6"
     },
     "backgroundElement": {
-      "dark": "transparent",
-      "light": "transparent"
+      "dark": "#302825",
+      "light": "#f2edea"
     },
     "backgroundMenu": {
       "dark": "darkPanelBg",
@@ -118,25 +118,25 @@
       "light": "#f52a65"
     },
     "diffAddedBg": {
-      "dark": "transparent",
-      "light": "transparent"
+      "dark": "#212d1f",
+      "light": "#dde8e0"
     },
     "diffRemovedBg": {
-      "dark": "transparent",
-      "light": "transparent"
+      "dark": "#390d19",
+      "light": "#f8dade"
     },
     "diffContextBg": {
-      "dark": "transparent",
-      "light": "transparent"
+      "dark": "#19100d",
+      "light": "#fff9f6"
     },
     "diffLineNumber": "textMuted",
     "diffAddedLineNumberBg": {
-      "dark": "transparent",
-      "light": "transparent"
+      "dark": "#212d1f",
+      "light": "#dde8e0"
     },
     "diffRemovedLineNumberBg": {
-      "dark": "transparent",
-      "light": "transparent"
+      "dark": "#390d19",
+      "light": "#f8dade"
     },
     "markdownText": {
       "dark": "darkStep12",

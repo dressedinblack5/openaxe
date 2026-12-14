@@ -11,11 +11,8 @@ import { Agent } from "@/agent/agent"
 import { Skill } from "@/skill"
 import { Plugin } from "@/plugin"
 import { Compressor } from "./compressor/compressor"
-import { BackgroundCompaction } from "./compaction/background"
 import { Config } from "@/config/config"
-import { NotFoundError } from "@/storage/storage"
 import { Global } from "@opencode-ai/core/global"
-import { FSUtil } from "@opencode-ai/core/fs-util"
 
 import { Effect, Layer, Context, Option } from "effect"
 import { makeUnsafe } from "effect/DateTime"
@@ -33,12 +30,7 @@ import { SessionCompactionEvent } from "@opencode-ai/schema/session-compaction-e
 
 export const Event = SessionCompactionEvent
 
-export const PRUNE_MINIMUM = 20_000
-export const PRUNE_PROTECT = 40_000
 const TOOL_OUTPUT_MAX_CHARS = 2_000
-const TOOL_OUTPUT_PROTECT = 50_000
-const TOOL_OUTPUT_PREVIEW = 2_000
-const PRUNE_PROTECTED_TOOLS = ["skill"]
 const DEFAULT_TAIL_TURNS = 2
 const MIN_PRESERVE_RECENT_TOKENS = 2_000
 const MAX_PRESERVE_RECENT_TOKENS = 8_000
@@ -144,7 +136,6 @@ export interface Interface {
     model: Provider.Model
     sessionID?: SessionID
   }) => Effect.Effect<boolean>
-  readonly prune: (input: { sessionID: SessionID }) => Effect.Effect<void>
   readonly process: (input: {
     parentID: MessageID
     messages: SessionV1.WithParts[]
@@ -159,7 +150,6 @@ export interface Interface {
     auto: boolean
     overflow?: boolean
   }) => Effect.Effect<void>
-  readonly checkpoint: (input: { sessionID: SessionID; messages: SessionV1.WithParts[] }) => Effect.Effect<void>
 }
 
 export class Service extends Context.Service<Service, Interface>()("@opencode/SessionCompaction") {}
@@ -178,8 +168,6 @@ export const layer = Layer.effect(
     const events = yield* EventV2Bridge.Service
     const flags = yield* RuntimeFlags.Service
     const skill = yield* Skill.Service
-    const fs = yield* FSUtil.Service
-    const background = yield* BackgroundCompaction.Service
 
     const outputTokenMax = (yield* RuntimeFlags.Service).outputTokenMax
 
@@ -258,114 +246,6 @@ export const layer = Layer.effect(
       }
     })
 
-    // goes backwards through parts until there are PRUNE_PROTECT tokens worth of tool
-    // calls, then erases output of older tool calls to free context space
-    const prune = Effect.fn("SessionCompaction.prune")(function* (input: { sessionID: SessionID }) {
-      const cfg = yield* config.get()
-      if (!cfg.compaction?.prune) return
-      yield* Effect.logInfo("pruning")
-
-      const msgs = yield* session.messages({ sessionID: input.sessionID }).pipe(
-        Effect.catchIf(
-          (error): error is NotFoundError => NotFoundError.isInstance(error),
-          () => Effect.void,
-        ),
-      )
-      if (!msgs) return
-
-      let total = 0
-      let pruned = 0
-      const toPrune: SessionV1.ToolPart[] = []
-      let turns = 0
-
-      loop: for (let msgIndex = msgs.length - 1; msgIndex >= 0; msgIndex--) {
-        const msg = msgs[msgIndex]
-        if (msg.info.role === "user") turns++
-        if (turns < 2) continue
-        if (msg.info.role === "assistant" && msg.info.summary) break loop
-        for (let partIndex = msg.parts.length - 1; partIndex >= 0; partIndex--) {
-          const part = msg.parts[partIndex]
-          if (part.type !== "tool") continue
-          if (part.state.status !== "completed") continue
-          if (PRUNE_PROTECTED_TOOLS.includes(part.tool)) continue
-          if (part.state.time.compacted) break loop
-          const estimate = Token.estimate(part.state.output)
-          total += estimate
-          if (total <= PRUNE_PROTECT) continue
-          pruned += estimate
-          toPrune.push(part)
-        }
-      }
-
-      yield* Effect.logInfo("found", { pruned, total })
-      if (pruned > PRUNE_MINIMUM) {
-        for (const part of toPrune) {
-          if (part.state.status === "completed") {
-            part.state.time.compacted = Date.now()
-            yield* session.updatePart(part)
-          }
-        }
-        yield* Effect.logInfo("pruned", { count: toPrune.length })
-      }
-    })
-
-    // Tool output budgeting: persist large tool outputs to disk, keep preview in context
-    const budgetToolOutputs = Effect.fn("SessionCompaction.budgetToolOutputs")(function* (input: {
-      sessionID: SessionID
-    }) {
-      const cfg = yield* config.get()
-      if (!cfg.compaction?.toolBudgeting?.enabled) return
-      const msgs = yield* session.messages({ sessionID: input.sessionID }).pipe(
-        Effect.catchIf(
-          (error): error is NotFoundError => NotFoundError.isInstance(error),
-          () => Effect.void,
-        ),
-      )
-      if (!msgs) return
-
-      const protectChars = cfg.compaction?.toolBudgeting?.protectChars ?? TOOL_OUTPUT_PROTECT
-      const previewChars = cfg.compaction?.toolBudgeting?.previewChars ?? TOOL_OUTPUT_PREVIEW
-      const outputDir = `${Global.Path.data}/compaction/tool-outputs/${input.sessionID}`
-
-      yield* fs.makeDirectory(outputDir, { recursive: true })
-
-      let processed = 0
-      for (const msg of msgs) {
-        if (msg.info.role !== "assistant") continue
-        for (const part of msg.parts) {
-          if (part.type !== "tool") continue
-          if (part.state.status !== "completed") continue
-          if (PRUNE_PROTECTED_TOOLS.includes(part.tool)) continue
-          if (part.state.time.compacted) continue
-
-          const output = part.state.output
-          if (typeof output !== "string") continue
-          if (output.length <= protectChars) continue
-
-          const filename = `${msg.info.id}_${part.id}.json`
-          const filepath = `${outputDir}/${filename}`
-          const data = JSON.stringify({
-            messageID: msg.info.id,
-            partID: part.id,
-            tool: part.tool,
-            output,
-            timestamp: Date.now(),
-          })
-
-          yield* fs.writeFileString(filepath, data)
-
-          part.state.output =
-            output.slice(0, previewChars) + `\n... [output truncated, full output saved to ${filepath}]`
-          yield* session.updatePart(part)
-          processed++
-        }
-      }
-
-      if (processed > 0) {
-        yield* Effect.logInfo("budgeted tool outputs", { count: processed, outputDir })
-      }
-    })
-
     const processCompaction = Effect.fn("SessionCompaction.process")(function* (input: {
       parentID: MessageID
       messages: SessionV1.WithParts[]
@@ -412,8 +292,6 @@ export const layer = Layer.effect(
         : yield* provider.getModel(userMessage.model.providerID, userMessage.model.modelID).pipe(Effect.orDie)
       const cfg = yield* config.get()
 
-      yield* budgetToolOutputs({ sessionID: input.sessionID }).pipe(Effect.catch(() => Effect.void))
-
       const history = compactionPart && messages.at(-1)?.info.id === input.parentID ? messages.slice(0, -1) : messages
       const prior = completedCompactions(history)
       const hidden = new Set(prior.flatMap((item) => [item.userIndex, item.assistantIndex]))
@@ -440,37 +318,30 @@ export const layer = Layer.effect(
         ? `\n---\n[Transcript archived at: ${transcriptPath}]\n[Use ReadFile tool to retrieve full history]\n---`
         : ""
 
+      const headForCompressor = yield* MessageV2.toModelMessagesEffect(structuredClone(selected.head), model, {
+        stripMedia: true,
+        toolOutputMaxChars: TOOL_OUTPUT_MAX_CHARS,
+      })
       const compressInput = {
         sessionID: input.sessionID,
-        messages: JSON.stringify(
-          selected.head.map((m) => ({
-            role: m.info.role,
-            parts: m.parts.map((p) => (p.type === "text" ? p.text : `[${p.type}]`)),
-          })),
-        ),
+        messages: JSON.stringify(headForCompressor),
         skills: allSkillNames,
         providerID: model.providerID,
         modelID: model.id,
       }
-      const build = Option.isSome(compressor) ? yield* background.getOrBuild(compressInput) : undefined
-      const source = build?.source ?? "fresh"
-      const compressedPrompt = build
+      const compressed = Option.isSome(compressor) ? yield* compressor.value.compress(compressInput) : undefined
+      const source = "fresh" as const
+      const compressedPrompt = compressed
         ? (() => {
-            const compressed = build.result
-            const allSections = [...compressed.sections]
-            if (compressed.ghostSkills.length > 0) {
-              allSections.push({
-                title: "Detected Skills",
-                content: compressed.ghostSkills.map((s) => `- ${s}`).join("\n"),
-              })
-            }
-            const basePrompt =
-              allSections.length > 0
-                ? `${nextPrompt}\n\n<structured_summary>\n${allSections.map((s) => `<section title="${s.title}">\n${s.content}\n</section>`).join("\n")}\n</structured_summary>`
-                : nextPrompt
-            return useStructuredSummary && compressed.structuredSummary
-              ? `${basePrompt}\n\n<compaction_summary>\n${JSON.stringify(compressed.structuredSummary, null, 2)}\n</compaction_summary>${breadcrumb}`
-              : `${basePrompt}${breadcrumb}`
+            const ghost =
+              compressed.ghostSkills.length > 0
+                ? `\n\n<detected_skills>\n${compressed.ghostSkills.map((s) => `- ${s}`).join("\n")}\n</detected_skills>`
+                : ""
+            if (useStructuredSummary && compressed.structuredSummary)
+              return `${nextPrompt}${ghost}\n\n<compaction_summary>\n${JSON.stringify(compressed.structuredSummary, null, 2)}\n</compaction_summary>${breadcrumb}`
+            if (compressed.sections.length > 0)
+              return `${nextPrompt}${ghost}\n\n<structured_summary>\n${compressed.sections.map((s) => `<section title="${s.title}">\n${s.content}\n</section>`).join("\n")}\n</structured_summary>${breadcrumb}`
+            return `${nextPrompt}${ghost}${breadcrumb}`
           })()
         : `${nextPrompt}${breadcrumb}`
 
@@ -719,55 +590,10 @@ export const layer = Layer.effect(
       }
     })
 
-    const checkpoint = Effect.fn("SessionCompaction.checkpoint")(function* (input: {
-      sessionID: SessionID
-      messages: SessionV1.WithParts[]
-    }) {
-      const cfg = yield* config.get()
-      if (!cfg.compaction?.background?.enabled) return
-
-      const agent = yield* agents.get("compaction")
-      const fallback = input.messages.findLast((m) => m.info.role === "user")
-      const fallbackModel = fallback && fallback.info.role === "user" ? fallback.info.model : undefined
-      const model = agent.model
-        ? yield* provider.getModel(agent.model.providerID, agent.model.modelID).pipe(Effect.orDie)
-        : fallbackModel
-          ? yield* provider.getModel(fallbackModel.providerID, fallbackModel.modelID).pipe(Effect.orDie)
-          : null
-      if (!model) return
-
-      const current = yield* estimate({ messages: input.messages, model })
-      const usableTokens = usable({ cfg, model, outputTokenMax: flags.outputTokenMax })
-      const utilization = usableTokens > 0 ? current / usableTokens : 0
-      const checkpointThreshold = cfg.compaction.background.checkpointThreshold ?? 0.6
-      const swapThreshold = cfg.compaction.background.swapThreshold ?? 0.85
-
-      // Precompute a checkpoint behind the trigger threshold, stop once compaction is imminent.
-      if (utilization < checkpointThreshold || utilization >= swapThreshold) return
-
-      const allSkillNames = yield* skill.all().pipe(Effect.map((skills) => skills.map((s) => s.name)))
-      const selected = yield* select({ messages: input.messages, cfg, model })
-
-      yield* background.checkpoint({
-        sessionID: input.sessionID,
-        messages: JSON.stringify(
-          selected.head.map((m) => ({
-            role: m.info.role,
-            parts: m.parts.map((p) => (p.type === "text" ? p.text : `[${p.type}]`)),
-          })),
-        ),
-        skills: allSkillNames,
-        providerID: model.providerID,
-        modelID: model.id,
-      })
-    })
-
     return Service.of({
       isOverflow,
-      prune,
       process: processCompaction,
       create,
-      checkpoint,
     })
   }),
 )
@@ -784,8 +610,6 @@ export const defaultLayer = Layer.suspend(() =>
     Layer.provide(EventV2Bridge.defaultLayer),
     Layer.provide(Compressor.defaultLayer),
     Layer.provide(Skill.defaultLayer),
-    Layer.provide(FSUtil.defaultLayer),
-    Layer.provide(BackgroundCompaction.defaultLayer),
   ),
 )
 
@@ -800,8 +624,6 @@ export const node = LayerNode.make(layer, [
   RuntimeFlags.node,
   Compressor.node,
   Skill.node,
-  FSUtil.node,
-  BackgroundCompaction.node,
 ])
 
 export * as SessionCompaction from "./compaction"

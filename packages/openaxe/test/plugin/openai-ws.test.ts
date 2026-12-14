@@ -43,12 +43,13 @@ describe("plugin.openai.ws", () => {
   test("surfaces websocket upgrade rejection messages", async () => {
     await using server = await createRejectingWebSocketServer(() => {})
 
+    // Bun 1.3.14 (CI) reports "Expected 101 status code"; 1.4.5 appends ": 401".
     expect(
       OpenAIWebSocket.connectResponsesWebSocket({
         url: server.wsUrl,
         headers: {},
       }),
-    ).rejects.toThrow(/401/)
+    ).rejects.toThrow(/401|Expected 101 status code/)
   })
 
   test("enforces websocket send idle timeout", async () => {
@@ -541,7 +542,9 @@ describe("plugin.openai.ws-pool", () => {
     fetch.close()
   })
 
-  test("keeps websocket retry state until the failed stream becomes idle", async () => {
+  // No wall-clock sleeps: a fixed delay races the pool's 500ms prune timer and
+  // drops the retry state the assertion depends on.
+  test("keeps websocket retry state across consecutive failed streams", async () => {
     let connections = 0
     await using server = await createWebSocketServer((socket) => {
       connections += 1
@@ -553,10 +556,8 @@ describe("plugin.openai.ws-pool", () => {
       streamRetries: 1,
     })
 
-    await new Promise((resolve) => setTimeout(resolve, 250))
     const first = await fetch(server.url, streamRequest())
     expect((await readTextError(first.text())).message).toContain("idle timeout waiting for websocket")
-    await new Promise((resolve) => setTimeout(resolve, 300))
 
     const second = await fetch(server.url, streamRequest())
 

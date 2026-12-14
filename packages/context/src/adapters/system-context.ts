@@ -20,10 +20,10 @@ export interface Key {
   readonly value: string
 }
 
-export namespace Key {
-  export const make = (value: string): Key => ({ _tag: "Key", value })
-  export const equals = (a: Key, b: Key): boolean => a.value === b.value
-  export const toString = (key: Key): string => key.value
+export const Key = {
+  make: (value: string): Key => ({ _tag: "Key", value }),
+  equals: (a: Key, b: Key): boolean => a.value === b.value,
+  toString: (key: Key): string => key.value,
 }
 
 const unavailable = Symbol("unavailable")

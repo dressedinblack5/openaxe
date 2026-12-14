@@ -8,6 +8,7 @@ import { useSync } from "../../context/sync"
 import { useToast } from "../../ui/toast"
 import { DialogMoveSession, type MoveSessionSelection } from "../dialog-move-session"
 import { DialogWorkspaceFileChanges } from "../dialog-workspace-file-changes"
+import { useKV } from "../../context/kv"
 import { useHomeSessionDestination } from "../../routes/home/session-destination"
 import { useProject } from "../../context/project"
 
@@ -23,6 +24,7 @@ export function usePromptMove(input: { projectID: () => string | undefined; sess
   const homeDestination = useHomeSessionDestination()
   const project = useProject()
   const paths = useTuiPaths()
+  const kv = useKV()
   const [creating, setCreating] = createSignal(false)
   const [creatingDots, setCreatingDots] = createSignal(3)
   const [progress, setProgress] = createSignal<string>()
@@ -183,7 +185,7 @@ export function usePromptMove(input: { projectID: () => string | undefined; sess
   }
 
   createEffect(() => {
-    if (!creating()) {
+    if (!creating() || !kv.get("animations_enabled", true)) {
       setCreatingDots(3)
       return
     }

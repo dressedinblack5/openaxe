@@ -111,6 +111,7 @@ async function renderDiffViewer(vcsDiff: unknown[], height = 20, initialRoute?: 
   let renderDiff: TuiRouteDefinition["render"] | undefined
   let vcsDiffInput: unknown
   let sessionDiffInput: unknown
+  let syncCommands = () => {}
   const config = createTuiResolvedConfig()
   
   const state = "/tmp/openaxe/state"
@@ -120,6 +121,9 @@ async function renderDiffViewer(vcsDiff: unknown[], height = 20, initialRoute?: 
   function Harness() {
     const renderer = useRenderer()
     const keymap = createDefaultOpenTuiKeymap(renderer)
+    syncCommands = () => {
+      for (const command of keymap.getCommands()) commands.set(command.name, command as never)
+    }
     const registerLayer = keymap.registerLayer.bind(keymap)
     keymap.registerLayer = (layer) => {
       layer.commands?.forEach((command) => commands.set(command.name, command))
@@ -184,7 +188,7 @@ async function renderDiffViewer(vcsDiff: unknown[], height = 20, initialRoute?: 
   }
 
   const app = await testRender(() => <Harness />, { width: 80, height })
-  await waitForCommand(app, commands, "diff.close")
+  await waitForCommand(app, commands, "diff.close", syncCommands)
   return {
     app,
     commands,
@@ -257,9 +261,11 @@ async function waitForCommand(
   app: Awaited<ReturnType<typeof testRender>>,
   commands: Map<string, unknown>,
   command: string,
+  syncCommands: () => void,
 ) {
   for (let attempt = 0; attempt < 10; attempt++) {
     await app.renderOnce()
+    syncCommands()
     if (commands.has(command)) return
     await new Promise((resolve) => setTimeout(resolve, 25))
   }

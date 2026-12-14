@@ -236,7 +236,7 @@ export function createTuiAttention(input: {
         const pack = packs.get(id)
         if (!pack) return false
         activePackID = pack.id
-        if (options?.persist) input.kv?.set(KV_SOUND_PACK, pack.id)
+        if (options?.persist) void input.kv?.set(KV_SOUND_PACK, pack.id)
         return true
       },
       current() {

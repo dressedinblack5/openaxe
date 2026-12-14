@@ -264,3 +264,69 @@ test("loads disabled-by-default internal plugin inactive and activates on demand
     wait.mockRestore()
   }
 })
+
+test("reload handler called after KV persistence on toggle", async () => {
+  await using tmp = await tmpdir({
+    init: async (dir) => {
+      const file = path.join(dir, "reload-plugin.ts")
+      const spec = pathToFileURL(file).href
+
+      await Bun.write(
+        file,
+        `export default {
+  id: "demo.reload",
+  tui: async () => {},
+}
+`,
+      )
+
+      return { spec }
+    },
+  })
+
+  const config = createTuiResolvedConfig({
+    plugin: [tmp.extra.spec],
+    plugin_origins: [{ spec: tmp.extra.spec, scope: "local", source: path.join(tmp.path, "tui.json") }],
+  })
+  const wait = spyOn(TuiConfig, "waitForDependencies").mockResolvedValue()
+  const cwd = spyOn(process, "cwd").mockImplementation(() => tmp.path)
+  const api = createTuiPluginApi()
+
+  let reloadCount = 0
+  TuiPluginRuntime.setReloadHandler(() => {
+    reloadCount++
+  })
+
+  let resolveWrite: () => void
+  const writePromise = new Promise<void>((resolve) => {
+    resolveWrite = resolve
+  })
+  const originalSet = api.kv.set
+  api.kv.set = () => writePromise
+
+  try {
+    await TuiPluginRuntime.init({ api, config })
+
+    const activatePromise = TuiPluginRuntime.activatePlugin("demo.reload")
+    await Promise.resolve()
+    expect(reloadCount).toBe(0)
+
+    resolveWrite!()
+    await activatePromise
+    expect(reloadCount).toBe(1)
+
+    const deactivatePromise = TuiPluginRuntime.deactivatePlugin("demo.reload")
+    await Promise.resolve()
+    expect(reloadCount).toBe(1)
+
+    resolveWrite!()
+    await deactivatePromise
+    expect(reloadCount).toBe(2)
+  } finally {
+    TuiPluginRuntime.setReloadHandler(undefined)
+    api.kv.set = originalSet
+    await TuiPluginRuntime.dispose()
+    cwd.mockRestore()
+    wait.mockRestore()
+  }
+})

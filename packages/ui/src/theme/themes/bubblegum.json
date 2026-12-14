@@ -1,0 +1,61 @@
+{
+  "$schema": "https://openaxe.ai/desktop-theme.json",
+  "name": "Bubblegum",
+  "id": "bubblegum",
+  "light": {
+    "palette": {
+      "neutral": "#fff0fa",
+      "ink": "#1d0f2e",
+      "primary": "#ff5da2",
+      "accent": "#c084fc",
+      "success": "#63f2a6",
+      "warning": "#ffd166",
+      "error": "#ff4d6d",
+      "info": "#38e1ff",
+      "diffAdd": "#63f2a6",
+      "diffDelete": "#ff6b81"
+    }
+  },
+  "dark": {
+    "palette": {
+      "neutral": "#1d0f2e",
+      "ink": "#fff0fa",
+      "primary": "#ff5da2",
+      "accent": "#c084fc",
+      "success": "#63f2a6",
+      "warning": "#ffd166",
+      "error": "#ff4d6d",
+      "info": "#38e1ff",
+      "diffAdd": "#63f2a6",
+      "diffDelete": "#ff6b81"
+    },
+    "overrides": {
+      "text-weak": "#c79bd8",
+      "syntax-comment": "#c79bd8",
+      "syntax-keyword": "#ff5da2",
+      "syntax-string": "#ffe066",
+      "syntax-primitive": "#ffb86b",
+      "syntax-variable": "#fff0fa",
+      "syntax-property": "#c084fc",
+      "syntax-type": "#38e1ff",
+      "syntax-constant": "#c084fc",
+      "syntax-operator": "#ff8fc7",
+      "syntax-punctuation": "#f3d9ff",
+      "syntax-object": "#fff0fa",
+      "markdown-heading": "#ff5da2",
+      "markdown-text": "#fff0fa",
+      "markdown-link": "#38e1ff",
+      "markdown-link-text": "#c084fc",
+      "markdown-code": "#ffe066",
+      "markdown-block-quote": "#d3a6e8",
+      "markdown-emph": "#ffd166",
+      "markdown-strong": "#c084fc",
+      "markdown-horizontal-rule": "#8a5bb5",
+      "markdown-list-item": "#ff5da2",
+      "markdown-list-enumeration": "#38e1ff",
+      "markdown-image": "#38e1ff",
+      "markdown-image-text": "#c084fc",
+      "markdown-code-block": "#fff0fa"
+    }
+  }
+}

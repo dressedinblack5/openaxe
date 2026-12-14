@@ -1,0 +1,61 @@
+{
+  "$schema": "https://openaxe.ai/desktop-theme.json",
+  "name": "Milkshake Raspberry",
+  "id": "milkshake-raspberry",
+  "light": {
+    "palette": {
+      "neutral": "#f1e8eb",
+      "ink": "#2e0808",
+      "primary": "#d1174f",
+      "accent": "#0076c5",
+      "success": "#008b17",
+      "warning": "#c08403",
+      "error": "#d12525",
+      "info": "#0076c5",
+      "diffAdd": "#008b17",
+      "diffDelete": "#d12525"
+    },
+    "overrides": {
+      "text-weak": "#9e6475",
+      "syntax-comment": "#9e6475",
+      "syntax-keyword": "#c121a4",
+      "syntax-string": "#008b17",
+      "syntax-primitive": "#0076c5",
+      "syntax-variable": "#d12525",
+      "syntax-property": "#0076c5",
+      "syntax-type": "#7522d3",
+      "syntax-constant": "#b96000",
+      "syntax-operator": "#2e0808",
+      "syntax-punctuation": "#2e0808",
+      "syntax-object": "#d12525",
+      "markdown-heading": "#d1174f",
+      "markdown-text": "#2e0808",
+      "markdown-link": "#0076c5",
+      "markdown-link-text": "#0076c5",
+      "markdown-code": "#008b17",
+      "markdown-block-quote": "#9e6475",
+      "markdown-emph": "#008f8f",
+      "markdown-strong": "#d1174f",
+      "markdown-horizontal-rule": "#cac1c4",
+      "markdown-list-item": "#d1174f",
+      "markdown-list-enumeration": "#008f8f",
+      "markdown-image": "#0076c5",
+      "markdown-image-text": "#9e6475",
+      "markdown-code-block": "#2e0808"
+    }
+  },
+  "dark": {
+    "palette": {
+      "neutral": "#2e0808",
+      "ink": "#f1e8eb",
+      "primary": "#d1174f",
+      "accent": "#0076c5",
+      "success": "#008b17",
+      "warning": "#c08403",
+      "error": "#d12525",
+      "info": "#0076c5",
+      "diffAdd": "#008b17",
+      "diffDelete": "#d12525"
+    }
+  }
+}

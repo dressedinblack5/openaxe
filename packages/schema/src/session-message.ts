@@ -6,10 +6,10 @@ import { Model } from "./model"
 import { FileAttachment, Prompt } from "./prompt"
 import { DateTimeUtcFromMillis } from "./schema"
 import { SessionID } from "./session-id"
-import { SessionMessageID } from "./session-message-id"
+import { SessionMessageID, type SessionMessageIDType } from "./session-message-id"
 
 export const ID = SessionMessageID.ID
-export type ID = SessionMessageID.ID
+export type ID = SessionMessageIDType["ID"]
 
 export interface UnknownError extends Schema.Schema.Type<typeof UnknownError> {}
 export const UnknownError = Schema.Struct({

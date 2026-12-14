@@ -1,0 +1,61 @@
+{
+  "$schema": "https://openaxe.ai/desktop-theme.json",
+  "name": "Tropical",
+  "id": "tropical",
+  "light": {
+    "palette": {
+      "neutral": "#eafff7",
+      "ink": "#05201c",
+      "primary": "#ff7a59",
+      "accent": "#ffd166",
+      "success": "#34d399",
+      "warning": "#ffd166",
+      "error": "#ff6b6b",
+      "info": "#38bdf8",
+      "diffAdd": "#34d399",
+      "diffDelete": "#ff8a7a"
+    }
+  },
+  "dark": {
+    "palette": {
+      "neutral": "#05201c",
+      "ink": "#eafff7",
+      "primary": "#ff7a59",
+      "accent": "#ffd166",
+      "success": "#34d399",
+      "warning": "#ffd166",
+      "error": "#ff6b6b",
+      "info": "#38bdf8",
+      "diffAdd": "#34d399",
+      "diffDelete": "#ff8a7a"
+    },
+    "overrides": {
+      "text-weak": "#8fc0ab",
+      "syntax-comment": "#8fc0ab",
+      "syntax-keyword": "#ffa07a",
+      "syntax-string": "#d9f99d",
+      "syntax-primitive": "#ffd166",
+      "syntax-variable": "#eafff7",
+      "syntax-property": "#ffd166",
+      "syntax-type": "#7dd3fc",
+      "syntax-constant": "#2dd4bf",
+      "syntax-operator": "#ff7a59",
+      "syntax-punctuation": "#d8fff2",
+      "syntax-object": "#eafff7",
+      "markdown-heading": "#ff7a59",
+      "markdown-text": "#eafff7",
+      "markdown-link": "#2dd4bf",
+      "markdown-link-text": "#ffd166",
+      "markdown-code": "#d9f99d",
+      "markdown-block-quote": "#93cdb8",
+      "markdown-emph": "#ffd166",
+      "markdown-strong": "#ffd166",
+      "markdown-horizontal-rule": "#2f7f6e",
+      "markdown-list-item": "#ff7a59",
+      "markdown-list-enumeration": "#2dd4bf",
+      "markdown-image": "#2dd4bf",
+      "markdown-image-text": "#ffd166",
+      "markdown-code-block": "#eafff7"
+    }
+  }
+}

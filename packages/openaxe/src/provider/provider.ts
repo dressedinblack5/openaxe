@@ -1158,7 +1158,7 @@ export interface Interface {
   readonly checkHealth: (providerID: ProviderV2.ID) => Effect.Effect<ProviderHealth>
   readonly getHealth: (providerID: ProviderV2.ID) => Effect.Effect<ProviderHealth>
   readonly registerCustomModel: (input: CustomModelInput) => Effect.Effect<Model, ModelNotFoundError>
-  readonly validateApiKeys: () => Effect.Effect<Record<string, { valid: boolean; error?: string }>>
+  readonly checkApiKeysConfigured: () => Effect.Effect<Record<string, { valid: boolean; error?: string }>>
   readonly refreshRuntimeCatalog: () => Effect.Effect<void>
 }
 
@@ -1262,7 +1262,19 @@ function fromModelsDevModel(provider: ModelsDev.Provider, model: ModelsDev.Model
   }
 }
 
+// ponytail: convert once per process (snapshot object is cached), hand out
+// clones — Info must never be shared by reference across instances.
+const convertedProviders = new WeakMap<object, Info>()
+
 export function fromModelsDevProvider(provider: ModelsDev.Provider): Info {
+  const cached = convertedProviders.get(provider)
+  if (cached) return toPublicInfo(cached)
+  const converted = convertModelsDevProvider(provider)
+  convertedProviders.set(provider, converted)
+  return toPublicInfo(converted)
+}
+
+function convertModelsDevProvider(provider: ModelsDev.Provider): Info {
   const models: Record<string, Model> = {}
   for (const [key, model] of Object.entries(provider.models)) {
     models[key] = fromModelsDevModel(provider, model)
@@ -1972,17 +1984,22 @@ export const layer = Layer.effect(
 
     const ready = Effect.fn("Provider.ready")(function* () {
       const s = yield* InstanceState.get(state)
-      yield* s.external
+      // ponytail: plugin providers land via background merge. Don't stall
+      // the first prompt on npm resolve/import — proceed past the timeout
+      // with fast-path providers; later calls pick up the rest.
+      yield* s.external.pipe(
+        Effect.timeout("2 seconds"),
+        Effect.catchTag("TimeoutError", () => Effect.void),
+      )
       return yield* InstanceState.get(state)
     })
 
     const list = Effect.fn("Provider.list")(function* () {
-      // Fast path: settle file plugins (milliseconds) but never wait for npm
-      // resolve/import. Npm contributions land via the background merge and
-      // rebuild; inference paths (getModel/getLanguage/defaultModel) still
-      // join the full load via ready().
-      yield* plugin.listFast().pipe(Effect.asVoid)
-      const s = yield* InstanceState.get(state)
+      // Join the background merge via ready() (bounded by its timeout, then
+      // cached): returning state before the merge finishes races plugin
+      // config hooks (enabled/disabled) and file-plugin providers, which
+      // land via the fingerprint rebuild ready() re-gets.
+      const s = yield* ready()
       return s.providers
     })
 
@@ -2158,7 +2175,13 @@ export const layer = Layer.effect(
       const s = yield* ready()
       const envs = yield* env.all()
       const key = `${model.providerID}/${model.id}`
-      if (s.models.has(key)) return s.models.get(key)!
+      if (s.models.has(key)) {
+        const hit = s.models.get(key)!
+        // ponytail: LRU-lite refresh so hot models survive the cap below
+        s.models.delete(key)
+        s.models.set(key, hit)
+        return hit
+      }
 
       const provider = s.providers[model.providerID]
       return yield* EffectPromise.refineRejection(
@@ -2176,6 +2199,11 @@ export const layer = Layer.effect(
               )
             : sdk.languageModel(model.api.id)
           s.models.set(key, language)
+          if (s.models.size > 32) {
+            // ponytail: plain Map cache, evict oldest (insertion order)
+            const oldest = s.models.keys().next().value
+            if (oldest !== undefined) s.models.delete(oldest)
+          }
           return language
         },
         (cause) =>
@@ -2411,7 +2439,7 @@ export const layer = Layer.effect(
       return model
     })
 
-    const validateApiKeys = Effect.fn("Provider.validateApiKeys")(function* () {
+    const checkApiKeysConfigured = Effect.fn("Provider.checkApiKeysConfigured")(function* () {
       // Boot critical path: report on currently-loaded (internal) providers
       // without awaiting the background external merge.
       const s = yield* InstanceState.get(state)
@@ -2452,7 +2480,7 @@ export const layer = Layer.effect(
       checkHealth,
       getHealth,
       registerCustomModel,
-      validateApiKeys,
+      checkApiKeysConfigured,
       refreshRuntimeCatalog,
     })
   }),

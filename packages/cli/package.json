@@ -21,8 +21,8 @@
     "@opencode-ai/sdk": "workspace:*",
     "@opencode-ai/server": "workspace:*",
     "@opencode-ai/tui": "workspace:*",
-    "@opentui/core": "0.4.2",
-    "@opentui/solid": "0.4.2",
+    "@opentui/core": "0.9.17",
+    "@opentui/solid": "0.9.17",
     "effect": "4.0.0-beta.82"
   },
   "devDependencies": {

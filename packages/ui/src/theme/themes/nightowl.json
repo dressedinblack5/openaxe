@@ -18,6 +18,7 @@
     "overrides": {
       "syntax-comment": "#7a8181",
       "syntax-keyword": "#994cc3",
+      "syntax-string": "#2aa298",
       "syntax-primitive": "#4876d6",
       "syntax-constant": "#c96765"
     }
@@ -26,14 +27,14 @@
     "palette": {
       "neutral": "#011627",
       "ink": "#d6deeb",
-      "primary": "#82aaff",
-      "accent": "#f78c6c",
+      "primary": "#82AAFF",
+      "accent": "#c792ea",
       "success": "#c5e478",
       "warning": "#ecc48d",
-      "error": "#ef5350",
-      "info": "#82aaff",
+      "error": "#EF5350",
+      "info": "#82AAFF",
       "diffAdd": "#c5e478",
-      "diffDelete": "#ef5350"
+      "diffDelete": "#EF5350"
     },
     "overrides": {
       "syntax-comment": "#637777",

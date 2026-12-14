@@ -292,7 +292,10 @@ function normalizeMessages(
 
 function applyCaching(msgs: ModelMessage[], model: ProviderModel): ModelMessage[] {
   const system = msgs.filter((msg) => msg.role === "system").slice(0, 2)
-  const final = msgs.filter((msg) => msg.role !== "system").slice(-2)
+  // Cache at the latest user message: it stays put while a turn explodes into
+  // tool round-trips, so every intra-turn request can hit the same prefix.
+  const latestUser = msgs.findLast((msg) => msg.role === "user")
+  const final = latestUser ? [latestUser] : msgs.filter((msg) => msg.role !== "system").slice(-2)
 
   const providerOptions = {
     anthropic: {

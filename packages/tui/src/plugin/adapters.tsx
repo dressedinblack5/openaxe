@@ -172,6 +172,22 @@ function appApi(version: string): TuiPluginApi["app"] {
   }
 }
 
+const dispatchFallbackApplied = Symbol.for("openaxe.keymap.dispatchFallback")
+
+// 0.9 dispatchCommand resolves in "active" mode only (focused target required);
+// programmatic dispatch (plugins, palette, tests) must fall back to registered mode.
+function withDispatchFallback(keymap: Input["keymap"]): Input["keymap"] {
+  const holder = keymap as Input["keymap"] & { [dispatchFallbackApplied]?: boolean }
+  if (holder[dispatchFallbackApplied]) return keymap
+  holder[dispatchFallbackApplied] = true
+  const dispatch = keymap.dispatchCommand.bind(keymap)
+  keymap.dispatchCommand = (cmd, options) => {
+    const result = dispatch(cmd, options)
+    return result.ok ? result : keymap.runCommand(cmd, options)
+  }
+  return keymap
+}
+
 export function createTuiApiAdapters(input: Input): Omit<TuiPluginApi, "lifecycle"> {
   return {
     app: appApi(input.version),
@@ -186,7 +202,7 @@ export function createTuiApiAdapters(input: Input): Omit<TuiPluginApi, "lifecycl
         return formatKeyBindings(bindings, input.tuiConfig)
       },
     },
-    keymap: input.keymap,
+    keymap: withDispatchFallback(input.keymap),
     mode: {
       current() {
         return getOpencodeModeStack(input.keymap).current()
@@ -293,7 +309,7 @@ export function createTuiApiAdapters(input: Input): Omit<TuiPluginApi, "lifecycl
         return input.kv.get(key, fallback)
       },
       set(key, value) {
-        input.kv.set(key, value)
+        return input.kv.set(key, value)
       },
       get ready() {
         return input.kv.ready

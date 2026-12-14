@@ -69,7 +69,7 @@ export type ToolContext = BaseToolContext | CliToolContext | PluginToolContext
  * ToolAvailability - Static + Dynamic with memoization
  */
 export interface AvailabilityInput {
-  readonly flags: RuntimeFlags.Info
+  readonly flags: RuntimeFlagsInfo
   readonly providerID?: ProviderV2.ID
   readonly modelID?: ModelV2.ID
   readonly agentID?: Agent.ID
@@ -214,10 +214,8 @@ export interface SessionFilePart {
 /**
  * RuntimeFlags - Minimal for availability
  */
-export namespace RuntimeFlags {
-  export interface Info {
-    readonly [key: string]: boolean | string | number | undefined
-  }
+export interface RuntimeFlagsInfo {
+  readonly [key: string]: boolean | string | number | undefined
 }
 
 export * as ToolTypes from "./types"

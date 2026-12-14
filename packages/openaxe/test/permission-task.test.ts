@@ -9,6 +9,25 @@ const it = testEffect(Config.defaultLayer)
 
 const load = Config.use.get()
 
+function withUserConfigContent<A, E, R>(config: object, effect: Effect.Effect<A, E, R>) {
+  return Effect.acquireUseRelease(
+    Effect.sync(() => {
+      const previous = process.env.OPENCODE_CONFIG_CONTENT
+      process.env.OPENCODE_CONFIG_CONTENT = JSON.stringify(config)
+      return previous
+    }),
+    () => effect,
+    (previous) =>
+      Effect.sync(() => {
+        if (previous === undefined) {
+          delete process.env.OPENCODE_CONFIG_CONTENT
+          return
+        }
+        process.env.OPENCODE_CONFIG_CONTENT = previous
+      }),
+  )
+}
+
 describe("Permission.evaluate for permission.task", () => {
   const createRuleset = (rules: Record<string, "allow" | "deny" | "ask">): PermissionV1.Ruleset =>
     Object.entries(rules).map(([pattern, action]) => ({
@@ -145,27 +164,20 @@ describe("Permission.disabled for task tool", () => {
 // Integration tests that load permissions from real config files
 describe("permission.task with real config files", () => {
   it.instance(
-    "loads task permissions from openaxe.json config",
+    "loads task permissions from user-level config",
     () =>
-      Effect.gen(function* () {
-        const config = yield* load
-        const ruleset = Permission.fromConfig(config.permission ?? {})
-        // general and orchestrator-fast should be allowed, code-reviewer denied
-        expect(Permission.evaluate("task", "general", ruleset).action).toBe("allow")
-        expect(Permission.evaluate("task", "orchestrator-fast", ruleset).action).toBe("allow")
-        expect(Permission.evaluate("task", "code-reviewer", ruleset).action).toBe("deny")
-      }),
-    {
-      git: true,
-      config: {
-        permission: {
-          task: {
-            "*": "allow",
-            "code-reviewer": "deny",
-          },
-        },
-      },
-    },
+      withUserConfigContent(
+        { permission: { task: { "*": "allow", "code-reviewer": "deny" } } },
+        Effect.gen(function* () {
+          const config = yield* load
+          const ruleset = Permission.fromConfig(config.permission ?? {})
+          // general and orchestrator-fast should be allowed, code-reviewer denied
+          expect(Permission.evaluate("task", "general", ruleset).action).toBe("allow")
+          expect(Permission.evaluate("task", "orchestrator-fast", ruleset).action).toBe("allow")
+          expect(Permission.evaluate("task", "code-reviewer", ruleset).action).toBe("deny")
+        }),
+      ),
+    { git: true },
   )
 
   it.instance(
@@ -195,63 +207,47 @@ describe("permission.task with real config files", () => {
   it.instance(
     "evaluate respects task permission from config",
     () =>
-      Effect.gen(function* () {
-        const config = yield* load
-        const ruleset = Permission.fromConfig(config.permission ?? {})
-        expect(Permission.evaluate("task", "general", ruleset).action).toBe("allow")
-        expect(Permission.evaluate("task", "code-reviewer", ruleset).action).toBe("deny")
-        // Unspecified agents default to "ask"
-        expect(Permission.evaluate("task", "unknown-agent", ruleset).action).toBe("ask")
-      }),
-    {
-      git: true,
-      config: {
-        permission: {
-          task: {
-            general: "allow",
-            "code-reviewer": "deny",
-          },
-        },
-      },
-    },
+      withUserConfigContent(
+        { permission: { task: { general: "allow", "code-reviewer": "deny" } } },
+        Effect.gen(function* () {
+          const config = yield* load
+          const ruleset = Permission.fromConfig(config.permission ?? {})
+          expect(Permission.evaluate("task", "general", ruleset).action).toBe("allow")
+          expect(Permission.evaluate("task", "code-reviewer", ruleset).action).toBe("deny")
+          // Unspecified agents default to "ask"
+          expect(Permission.evaluate("task", "unknown-agent", ruleset).action).toBe("ask")
+        }),
+      ),
+    { git: true },
   )
 
   it.instance(
     "mixed permission config with task and other tools",
     () =>
-      Effect.gen(function* () {
-        const config = yield* load
-        const ruleset = Permission.fromConfig(config.permission ?? {})
+      withUserConfigContent(
+        { permission: { bash: "allow", edit: "ask", task: { "*": "deny", general: "allow" } } },
+        Effect.gen(function* () {
+          const config = yield* load
+          const ruleset = Permission.fromConfig(config.permission ?? {})
 
-        // Verify task permissions
-        expect(Permission.evaluate("task", "general", ruleset).action).toBe("allow")
-        expect(Permission.evaluate("task", "code-reviewer", ruleset).action).toBe("deny")
+          // Verify task permissions
+          expect(Permission.evaluate("task", "general", ruleset).action).toBe("allow")
+          expect(Permission.evaluate("task", "code-reviewer", ruleset).action).toBe("deny")
 
-        // Verify other tool permissions
-        expect(Permission.evaluate("bash", "*", ruleset).action).toBe("allow")
-        expect(Permission.evaluate("edit", "*", ruleset).action).toBe("ask")
+          // Verify other tool permissions
+          expect(Permission.evaluate("bash", "*", ruleset).action).toBe("allow")
+          expect(Permission.evaluate("edit", "*", ruleset).action).toBe("ask")
 
-        // Verify disabled tools
-        const disabled = Permission.disabled(["bash", "edit", "task"], ruleset)
-        expect(disabled.has("bash")).toBe(false)
-        expect(disabled.has("edit")).toBe(false)
-        // task is NOT disabled because disabled() uses findLast, and the last rule
-        // matching "task" permission is {pattern: "general", action: "allow"}, not pattern: "*"
-        expect(disabled.has("task")).toBe(false)
-      }),
-    {
-      git: true,
-      config: {
-        permission: {
-          bash: "allow",
-          edit: "ask",
-          task: {
-            "*": "deny",
-            general: "allow",
-          },
-        },
-      },
-    },
+          // Verify disabled tools
+          const disabled = Permission.disabled(["bash", "edit", "task"], ruleset)
+          expect(disabled.has("bash")).toBe(false)
+          expect(disabled.has("edit")).toBe(false)
+          // task is NOT disabled because disabled() uses findLast, and the last rule
+          // matching "task" permission is {pattern: "general", action: "allow"}, not pattern: "*"
+          expect(disabled.has("task")).toBe(false)
+        }),
+      ),
+    { git: true },
   )
 
   it.instance(
@@ -288,31 +284,24 @@ describe("permission.task with real config files", () => {
   it.instance(
     "task tool NOT disabled when specific allow comes last in config",
     () =>
-      Effect.gen(function* () {
-        const config = yield* load
-        const ruleset = Permission.fromConfig(config.permission ?? {})
+      withUserConfigContent(
+        { permission: { task: { "*": "deny", general: "allow" } } },
+        Effect.gen(function* () {
+          const config = yield* load
+          const ruleset = Permission.fromConfig(config.permission ?? {})
 
-        // Evaluate uses findLast - "general" allow comes after "*" deny
-        expect(Permission.evaluate("task", "general", ruleset).action).toBe("allow")
-        // Other agents still denied by the earlier "*" deny
-        expect(Permission.evaluate("task", "code-reviewer", ruleset).action).toBe("deny")
+          // Evaluate uses findLast - "general" allow comes after "*" deny
+          expect(Permission.evaluate("task", "general", ruleset).action).toBe("allow")
+          // Other agents still denied by the earlier "*" deny
+          expect(Permission.evaluate("task", "code-reviewer", ruleset).action).toBe("deny")
 
-        // disabled() uses findLast and checks if the last rule has pattern: "*" with action: "deny"
-        // In this case, the last rule is {pattern: "general", action: "allow"}, not pattern: "*"
-        // So the task tool is NOT disabled (even though most subagents are denied)
-        const disabled = Permission.disabled(["task"], ruleset)
-        expect(disabled.has("task")).toBe(false)
-      }),
-    {
-      git: true,
-      config: {
-        permission: {
-          task: {
-            "*": "deny",
-            general: "allow",
-          },
-        },
-      },
-    },
+          // disabled() uses findLast and checks if the last rule has pattern: "*" with action: "deny"
+          // In this case, the last rule is {pattern: "general", action: "allow"}, not pattern: "*"
+          // So the task tool is NOT disabled (even though most subagents are denied)
+          const disabled = Permission.disabled(["task"], ruleset)
+          expect(disabled.has("task")).toBe(false)
+        }),
+      ),
+    { git: true },
   )
 })
