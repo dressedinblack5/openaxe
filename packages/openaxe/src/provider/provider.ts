@@ -1995,12 +1995,11 @@ export const layer = Layer.effect(
     })
 
     const list = Effect.fn("Provider.list")(function* () {
-      // Fast path: settle file plugins (milliseconds) but never wait for npm
-      // resolve/import. Npm contributions land via the background merge and
-      // rebuild; inference paths (getModel/getLanguage/defaultModel) still
-      // join the full load via ready().
-      yield* plugin.listFast().pipe(Effect.asVoid)
-      const s = yield* InstanceState.get(state)
+      // Join the background merge via ready() (bounded by its timeout, then
+      // cached): returning state before the merge finishes races plugin
+      // config hooks (enabled/disabled) and file-plugin providers, which
+      // land via the fingerprint rebuild ready() re-gets.
+      const s = yield* ready()
       return s.providers
     })
 

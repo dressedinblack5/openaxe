@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import { mkdir } from "fs/promises"
 import path from "path"
+import { pathToFileURL } from "url"
 import { Effect, Layer } from "effect"
 import { ModelsDev } from "@opencode-ai/core/models-dev"
 import { FSUtil } from "@opencode-ai/core/fs-util"
@@ -1699,6 +1700,13 @@ it.effect("plugin config providers persist after instance dispose", () =>
       ),
     )
 
+    // Project .openaxe/plugin is untrusted; declare the file plugin via the
+    // trusted OPENCODE_CONFIG_CONTENT channel instead of dir auto-discovery.
+    yield* setProcessEnv(
+      "OPENCODE_CONFIG_CONTENT",
+      JSON.stringify({ plugin: [pathToFileURL(path.join(root, "demo-provider.ts")).href] }),
+    )
+
     const loadAndList = Effect.gen(function* () {
       const plugin = yield* Plugin.Service
       const provider = yield* Provider.Service
@@ -1744,6 +1752,10 @@ it.instance(
       ),
     )
 
+    yield* setProcessEnv(
+      "OPENCODE_CONFIG_CONTENT",
+      JSON.stringify({ plugin: [pathToFileURL(path.join(root, "provider-filter.ts")).href] }),
+    )
     yield* set("ANTHROPIC_API_KEY", "test-anthropic-key")
     yield* set("OPENAI_API_KEY", "test-openai-key")
     const providers = yield* list
