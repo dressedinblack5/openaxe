@@ -272,7 +272,8 @@
       "syntax-critical": "#fab283",
       "syntax-diff-delete": "#fab283",
       "syntax-diff-unknown": "#edb2f1",
-      "surface-critical-base": "#1F0603"
+      "surface-critical-base": "#1F0603",
+      "icon-success-base": "#12c905"
     },
     "v2Overrides": {
       "v2-grey-50": "#ffffffff",

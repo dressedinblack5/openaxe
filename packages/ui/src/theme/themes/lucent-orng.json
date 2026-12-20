@@ -4,7 +4,7 @@
   "id": "lucent-orng",
   "light": {
     "palette": {
-      "neutral": "#fff5f0",
+      "neutral": "#fff9f6",
       "ink": "#1a1a1a",
       "primary": "#EC5B2B",
       "accent": "#c94d24",
@@ -45,7 +45,7 @@
   },
   "dark": {
     "palette": {
-      "neutral": "#2a1a15",
+      "neutral": "#19100d",
       "ink": "#eeeeee",
       "primary": "#EC5B2B",
       "accent": "#FFF7F1",

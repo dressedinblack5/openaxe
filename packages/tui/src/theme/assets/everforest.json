@@ -70,8 +70,8 @@
       "light": "lightStep12"
     },
     "textMuted": {
-      "dark": "darkStep11",
-      "light": "lightStep11"
+      "dark": "#848b7d",
+      "light": "#788584"
     },
     "background": {
       "dark": "darkStep1",

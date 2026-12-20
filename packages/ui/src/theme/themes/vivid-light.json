@@ -1,0 +1,61 @@
+{
+  "$schema": "https://openaxe.ai/desktop-theme.json",
+  "name": "Vivid Light",
+  "id": "vivid-light",
+  "light": {
+    "palette": {
+      "neutral": "#f4f4f4",
+      "ink": "#000000",
+      "primary": "#7e7e7e",
+      "accent": "#0099ff",
+      "success": "#00ac39",
+      "warning": "#d48700",
+      "error": "#D62C2C",
+      "info": "#0099ff",
+      "diffAdd": "#00ac39",
+      "diffDelete": "#D62C2C"
+    },
+    "overrides": {
+      "text-weak": "#8a8a8a",
+      "syntax-comment": "#8a8a8a",
+      "syntax-keyword": "#E66DFF",
+      "syntax-string": "#00ac39",
+      "syntax-primitive": "#0099ff",
+      "syntax-variable": "#D62C2C",
+      "syntax-property": "#0099ff",
+      "syntax-type": "#9c45ff",
+      "syntax-constant": "#df6800",
+      "syntax-operator": "#000000",
+      "syntax-punctuation": "#000000",
+      "syntax-object": "#D62C2C",
+      "markdown-heading": "#7e7e7e",
+      "markdown-text": "#000000",
+      "markdown-link": "#0099ff",
+      "markdown-link-text": "#0099ff",
+      "markdown-code": "#00ac39",
+      "markdown-block-quote": "#838383",
+      "markdown-emph": "#00b8a9",
+      "markdown-strong": "#7e7e7e",
+      "markdown-horizontal-rule": "#cdcdcd",
+      "markdown-list-item": "#7e7e7e",
+      "markdown-list-enumeration": "#00b8a9",
+      "markdown-image": "#0099ff",
+      "markdown-image-text": "#838383",
+      "markdown-code-block": "#000000"
+    }
+  },
+  "dark": {
+    "palette": {
+      "neutral": "#000000",
+      "ink": "#f4f4f4",
+      "primary": "#7e7e7e",
+      "accent": "#0099ff",
+      "success": "#00ac39",
+      "warning": "#d48700",
+      "error": "#D62C2C",
+      "info": "#0099ff",
+      "diffAdd": "#00ac39",
+      "diffDelete": "#D62C2C"
+    }
+  }
+}

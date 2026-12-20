@@ -139,3 +139,17 @@
     animation-delay: 3s;
   }
 }
+
+/* Reduced motion (WCAG): still every animation/transition globally (component
+   rules below refine this further). Utilities layer wins over component-layer
+   rules; !important also overrides inline styles. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

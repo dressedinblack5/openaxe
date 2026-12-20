@@ -165,10 +165,35 @@ export const prepare = Effect.fn("LLMRequestPrep.prepare")(function* (input: Pre
     ? (yield* InstanceState.context).project.id
     : undefined
 
+  const sortedTools = Object.fromEntries(Object.entries(tools).toSorted(([a], [b]) => a.localeCompare(b)))
+  const anthropicCacheable =
+    (input.model.providerID === "anthropic" ||
+      input.model.providerID === "google-vertex-anthropic" ||
+      input.model.api.id.includes("anthropic") ||
+      input.model.api.id.includes("claude") ||
+      input.model.id.includes("anthropic") ||
+      input.model.id.includes("claude") ||
+      input.model.api.npm === "@ai-sdk/anthropic" ||
+      input.model.api.npm === "@ai-sdk/alibaba") &&
+    input.model.api.npm !== "@ai-sdk/gateway"
+  if (anthropicCacheable) {
+    const keys = Object.keys(sortedTools)
+    const lastKey = keys[keys.length - 1]
+    if (lastKey) {
+      const lastTool = sortedTools[lastKey]
+      sortedTools[lastKey] = {
+        ...lastTool,
+        providerOptions: mergeDeep(lastTool.providerOptions ?? {}, {
+          anthropic: { cacheControl: { type: "ephemeral" } },
+        }),
+      }
+    }
+  }
+
   return {
     system,
     messages,
-    tools: Object.fromEntries(Object.entries(tools).toSorted(([a], [b]) => a.localeCompare(b))),
+    tools: sortedTools,
     params,
     messageTransformOptions: options,
     headers: {

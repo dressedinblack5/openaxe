@@ -554,7 +554,7 @@ const tui: TuiPlugin = async (api) => {
         run() {
           setMode((value) => {
             const next = value === "dock" ? "overlay" : "dock"
-            api.kv.set(KV_LAYOUT, next)
+            void api.kv.set(KV_LAYOUT, next)
             return next
           })
         },
@@ -566,7 +566,7 @@ const tui: TuiPlugin = async (api) => {
         category: "System",
         run() {
           setPendingPreview((value) => {
-            api.kv.set(KV_PENDING_PREVIEW, !value)
+            void api.kv.set(KV_PENDING_PREVIEW, !value)
             return !value
           })
         },

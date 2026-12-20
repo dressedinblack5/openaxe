@@ -1,9 +1,8 @@
 import { Effect, HashMap, Ref, Context, Layer } from "effect"
-import type { ToolDefinition, AvailabilityInput, AvailabilityKey, Schema } from "./types"
+import type { ToolDefinition, AvailabilityInput, AvailabilityKey, Schema, RuntimeFlagsInfo } from "./types"
 import type { ProviderV2 } from "@opencode-ai/core/provider"
 import type { ModelV2 } from "@opencode-ai/core/model"
 import type { AgentV2 as Agent } from "@opencode-ai/core/agent"
-import type { RuntimeFlags } from "./types"
 
 /**
  * Availability filtering with memoization per (flags, providerID, modelID, agentID) tuple
@@ -11,11 +10,11 @@ import type { RuntimeFlags } from "./types"
 export interface AvailabilityServiceInterface {
   readonly check: (
     tool: ToolDefinition,
-    input: { providerID: ProviderV2.ID; modelID: ModelV2.ID; agent: Agent.Info; flags: RuntimeFlags.Info },
+    input: { providerID: ProviderV2.ID; modelID: ModelV2.ID; agent: Agent.Info; flags: RuntimeFlagsInfo },
   ) => Effect.Effect<boolean>
   readonly filter: (
     tools: ReadonlyArray<ToolDefinition>,
-    input: { providerID: ProviderV2.ID; modelID: ModelV2.ID; agent: Agent.Info; flags: RuntimeFlags.Info },
+    input: { providerID: ProviderV2.ID; modelID: ModelV2.ID; agent: Agent.Info; flags: RuntimeFlagsInfo },
   ) => Effect.Effect<ReadonlyArray<ToolDefinition>>
   readonly clearCache: () => Effect.Effect<void>
 }
@@ -31,7 +30,7 @@ const makeAvailabilityKey = (input: AvailabilityInput): AvailabilityKey => ({
   agentID: input.agentID,
 })
 
-function hashFlags(flags: RuntimeFlags.Info): string {
+function hashFlags(flags: RuntimeFlagsInfo): string {
   // Deterministic hash of flags object
   const sorted = Object.entries(flags).sort(([a], [b]) => a.localeCompare(b))
   return sorted.map(([k, v]) => `${k}=${String(v)}`).join("|")
@@ -48,7 +47,7 @@ export const AvailabilityLive = Layer.effect(
 
     const check = (
       tool: ToolDefinition,
-      input: { providerID: ProviderV2.ID; modelID: ModelV2.ID; agent: Agent.Info; flags: RuntimeFlags.Info },
+      input: { providerID: ProviderV2.ID; modelID: ModelV2.ID; agent: Agent.Info; flags: RuntimeFlagsInfo },
     ): Effect.Effect<boolean> =>
       Effect.gen(function* () {
         const availInput: AvailabilityInput = {
@@ -70,7 +69,7 @@ export const AvailabilityLive = Layer.effect(
 
     const filter = (
       tools: ReadonlyArray<ToolDefinition>,
-      input: { providerID: ProviderV2.ID; modelID: ModelV2.ID; agent: Agent.Info; flags: RuntimeFlags.Info },
+      input: { providerID: ProviderV2.ID; modelID: ModelV2.ID; agent: Agent.Info; flags: RuntimeFlagsInfo },
     ): Effect.Effect<ReadonlyArray<ToolDefinition>> =>
       Effect.gen(function* () {
         return yield* Effect.filter(tools, (tool) => check(tool, input))

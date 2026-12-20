@@ -129,8 +129,9 @@ test("turn summary starts at the left edge", async () => {
 })
 
 test("theme swaps restyle active reasoning without resetting the stream", async () => {
-  const previousSyntax = SyntaxStyle.fromStyles({ default: { fg: "#123456" } })
-  const nextSyntax = SyntaxStyle.fromStyles({ default: { fg: "#abcdef" } })
+  const probe = await createTestRenderer({ width: 80, height: 24 })
+  const previousSyntax = SyntaxStyle.fromStyles({ default: { fg: "#123456" } }, probe.renderer.nativeScene)
+  const nextSyntax = SyntaxStyle.fromStyles({ default: { fg: "#abcdef" } }, probe.renderer.nativeScene)
   const released: RunTheme[] = []
   const previous = {
     ...RUN_THEME_FALLBACK,
@@ -164,6 +165,7 @@ test("theme swaps restyle active reasoning without resetting the stream", async 
     destroy(claim(out.renderer))
     previousSyntax.destroy()
     nextSyntax.destroy()
+    probe.renderer.destroy()
   }
 })
 

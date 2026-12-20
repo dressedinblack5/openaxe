@@ -12,7 +12,6 @@ import { Agent } from "../../src/agent/agent"
 import { LLM } from "../../src/session/llm"
 import { SessionCompaction } from "../../src/session/compaction"
 
-import { BackgroundCompaction } from "../../src/session/compaction/background"
 import { FSUtil } from "@opencode-ai/core/fs-util"
 import { Token } from "@/util/token"
 import { Permission } from "../../src/permission"
@@ -241,7 +240,6 @@ const deps = Layer.mergeAll(
   EventV2Bridge.defaultLayer,
   Skill.defaultLayer,
   FSUtil.defaultLayer,
-  BackgroundCompaction.defaultLayer,
 )
 
 const env = Layer.mergeAll(
@@ -300,7 +298,6 @@ function compactionProcessLayer(options?: CompactionProcessOptions) {
     Layer.provide(RuntimeFlags.layer({ experimentalEventSystem: true })),
     Layer.provide(EventV2Bridge.defaultLayer),
     Layer.provide(FSUtil.defaultLayer),
-    Layer.provide(BackgroundCompaction.defaultLayer),
   )
 }
 
@@ -636,109 +633,11 @@ describe("session.compaction.create", () => {
   )
 })
 
-describe("session.compaction.prune", () => {
+describe("session.compaction.legacy pruned parts", () => {
   it.live(
-    "compacts old completed tool output",
-    provideTmpdirInstance(
-      (dir) =>
-        Effect.gen(function* () {
-          const compact = yield* SessionCompaction.Service
-          const ssn = yield* SessionNs.Service
-          const info = yield* ssn.create({})
-          const a = yield* ssn.updateMessage({
-            id: MessageID.ascending(),
-            role: "user",
-            sessionID: info.id,
-            agent: "build",
-            model: ref,
-            time: { created: Date.now() },
-          })
-          yield* ssn.updatePart({
-            id: PartID.ascending(),
-            messageID: a.id,
-            sessionID: info.id,
-            type: "text",
-            text: "first",
-          })
-          const b: SessionV1.Assistant = {
-            id: MessageID.ascending(),
-            role: "assistant",
-            sessionID: info.id,
-            mode: "build",
-            agent: "build",
-            path: { cwd: dir, root: dir },
-            cost: 0,
-            tokens: {
-              output: 0,
-              input: 0,
-              reasoning: 0,
-              cache: { read: 0, write: 0 },
-            },
-            modelID: ref.modelID,
-            providerID: ref.providerID,
-            parentID: a.id,
-            time: { created: Date.now() },
-            finish: "end_turn",
-          }
-          yield* ssn.updateMessage(b)
-          yield* ssn.updatePart({
-            id: PartID.ascending(),
-            messageID: b.id,
-            sessionID: info.id,
-            type: "tool",
-            callID: crypto.randomUUID(),
-            tool: "bash",
-            state: {
-              status: "completed",
-              input: {},
-              output: "x".repeat(200_000),
-              title: "done",
-              metadata: {},
-              time: { start: Date.now(), end: Date.now() },
-            },
-          })
-          for (const text of ["second", "third"]) {
-            const msg = yield* ssn.updateMessage({
-              id: MessageID.ascending(),
-              role: "user",
-              sessionID: info.id,
-              agent: "build",
-              model: ref,
-              time: { created: Date.now() },
-            })
-            yield* ssn.updatePart({
-              id: PartID.ascending(),
-              messageID: msg.id,
-              sessionID: info.id,
-              type: "text",
-              text,
-            })
-          }
-
-          yield* compact.prune({ sessionID: info.id })
-
-          const msgs = yield* ssn.messages({ sessionID: info.id })
-          const part = msgs.flatMap((msg) => msg.parts).find((part) => part.type === "tool")
-          expect(part?.type).toBe("tool")
-          expect(part?.state.status).toBe("completed")
-          if (part?.type === "tool" && part.state.status === "completed") {
-            expect(part.state.time.compacted).toBeNumber()
-          }
-        }),
-
-      {
-        config: {
-          compaction: { prune: true },
-        },
-      },
-    ),
-  )
-
-  it.live(
-    "skips protected skill tool output",
+    "keeps stored compacted tool parts byte-identical and renders them cleared",
     provideTmpdirInstance((dir) =>
       Effect.gen(function* () {
-        const compact = yield* SessionCompaction.Service
         const ssn = yield* SessionNs.Service
         const info = yield* ssn.create({})
         const a = yield* ssn.updateMessage({
@@ -777,48 +676,36 @@ describe("session.compaction.prune", () => {
           finish: "end_turn",
         }
         yield* ssn.updateMessage(b)
+        const compactedAt = Date.now()
         yield* ssn.updatePart({
           id: PartID.ascending(),
           messageID: b.id,
           sessionID: info.id,
           type: "tool",
           callID: crypto.randomUUID(),
-          tool: "skill",
+          tool: "bash",
           state: {
             status: "completed",
             input: {},
             output: "x".repeat(200_000),
             title: "done",
             metadata: {},
-            time: { start: Date.now(), end: Date.now() },
+            time: { start: compactedAt, end: compactedAt, compacted: compactedAt },
           },
         })
-        for (const text of ["second", "third"]) {
-          const msg = yield* ssn.updateMessage({
-            id: MessageID.ascending(),
-            role: "user",
-            sessionID: info.id,
-            agent: "build",
-            model: ref,
-            time: { created: Date.now() },
-          })
-          yield* ssn.updatePart({
-            id: PartID.ascending(),
-            messageID: msg.id,
-            sessionID: info.id,
-            type: "text",
-            text,
-          })
-        }
-
-        yield* compact.prune({ sessionID: info.id })
 
         const msgs = yield* ssn.messages({ sessionID: info.id })
         const part = msgs.flatMap((msg) => msg.parts).find((part) => part.type === "tool")
         expect(part?.type).toBe("tool")
         if (part?.type === "tool" && part.state.status === "completed") {
-          expect(part.state.time.compacted).toBeUndefined()
+          expect(part.state.time.compacted).toBe(compactedAt)
+          expect(part.state.output).toHaveLength(200_000)
         }
+
+        const model = createModel({ context: 200_000, output: 32_000 })
+        const modelMsgs = yield* MessageV2.toModelMessagesEffect(msgs, model)
+        expect(JSON.stringify(modelMsgs)).toContain("[Old tool result content cleared]")
+        expect(JSON.stringify(modelMsgs)).not.toContain("x".repeat(1_000))
       }),
     ),
   )

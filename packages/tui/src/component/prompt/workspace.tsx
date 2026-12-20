@@ -4,6 +4,7 @@ import { useSDK } from "../../context/sdk"
 import { useProject } from "../../context/project"
 import { useSync } from "../../context/sync"
 import { useToast } from "../../ui/toast"
+import { useKV } from "../../context/kv"
 import { errorMessage } from "../../util/error"
 import {
   confirmWorkspaceFileChanges,
@@ -19,6 +20,7 @@ export function usePromptWorkspace(sessionID?: string) {
   const project = useProject()
   const sync = useSync()
   const toast = useToast()
+  const kv = useKV()
   const [selection, setSelection] = createSignal<WorkspaceSelection>()
   const [creating, setCreating] = createSignal(false)
   const [creatingDots, setCreatingDots] = createSignal(3)
@@ -107,7 +109,7 @@ export function usePromptWorkspace(sessionID?: string) {
   }
 
   createEffect(() => {
-    if (!creating()) {
+    if (!creating() || !kv.get("animations_enabled", true)) {
       setCreatingDots(3)
       return
     }

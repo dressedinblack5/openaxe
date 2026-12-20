@@ -43,7 +43,7 @@ import { Truncate } from "@/tool/truncate"
 import { Image } from "@/image/image"
 import { decodeDataUrl } from "@/util/data-url"
 import { Process } from "@/util/process"
-import { Cause, Effect, Exit, Latch, Layer, Option, Scope, Context, Schema, Types } from "effect"
+import { Cause, Effect, Exit, Latch, Layer, Option, Context, Schema, Types } from "effect"
 import type { PlatformError } from "effect/PlatformError"
 import { InstanceState } from "@/effect/instance-state"
 import { TaskTool, type TaskPromptOps } from "@/tool/task"
@@ -136,7 +136,6 @@ export const layer = Layer.effect(
     const truncate = yield* Truncate.Service
     const image = yield* Image.Service
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-    const scope = yield* Scope.Scope
     const instruction = yield* Instruction.Service
     const state = yield* SessionRunState.Service
     const revert = yield* SessionRevert.Service
@@ -1496,14 +1495,6 @@ export const layer = Layer.effect(
           continue
         }
 
-        // Post-loop cleanup runs after the session is idle, so layer scope is intentional here.
-        yield* compaction.prune({ sessionID }).pipe(Effect.ignore, Effect.forkIn(scope))
-        yield* MessageV2.filterCompactedEffect(sessionID).pipe(
-          Effect.provideService(Database.Service, database),
-          Effect.flatMap((messages) => compaction.checkpoint({ sessionID, messages })),
-          Effect.ignore,
-          Effect.forkIn(scope),
-        )
         return yield* lastAssistant(sessionID)
       },
     )

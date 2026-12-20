@@ -48,12 +48,12 @@
       "light": "orange"
     },
     "text": {
-      "dark": "base0",
-      "light": "base00"
+      "dark": "#95a3a5",
+      "light": "#53656b"
     },
     "textMuted": {
-      "dark": "base01",
-      "light": "base1"
+      "dark": "#73868b",
+      "light": "#737e7e"
     },
     "background": {
       "dark": "base03",

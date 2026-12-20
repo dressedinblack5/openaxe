@@ -1,5 +1,17 @@
 import { createEffect, createSignal, on, onCleanup, type Accessor } from "solid-js"
 
+// Bun/terminal has no requestAnimationFrame (typeof === "undefined"); fall
+// back to a 16ms timeout so frame callbacks never throw ReferenceError.
+export function scheduleFrame(callback: () => void) {
+  if (typeof requestAnimationFrame === "function") return requestAnimationFrame(callback)
+  return setTimeout(callback, 16)
+}
+
+export function cancelScheduledFrame(handle: ReturnType<typeof scheduleFrame>) {
+  if (typeof handle === "number") cancelAnimationFrame(handle)
+  else clearTimeout(handle)
+}
+
 export function createDebouncedSignal<T>(value: T, ms: number): [Accessor<T>, (value: T) => void] {
   const [get, set] = createSignal(value)
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -37,13 +49,14 @@ export function createFadeIn(show: Accessor<boolean>, enabled: Accessor<boolean>
       revealed = true
       setAlpha(0)
 
-      const timer = setInterval(() => {
+      const step = () => {
         const progress = Math.min((performance.now() - start) / 160, 1)
         setAlpha(progress * progress * (3 - 2 * progress))
-        if (progress >= 1) clearInterval(timer)
-      }, 16)
+        if (progress < 1) frame = scheduleFrame(step)
+      }
+      let frame = scheduleFrame(step)
 
-      onCleanup(() => clearInterval(timer))
+      onCleanup(() => cancelScheduledFrame(frame))
     }),
   )
 

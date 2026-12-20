@@ -15,6 +15,7 @@ import * as fuzzysort from "fuzzysort"
 import { useDialog, type DialogContext } from "./dialog"
 import { Locale } from "../util/locale"
 import { getScrollAcceleration } from "../util/scroll"
+import { scheduleFrame } from "../util/signal"
 import { useTuiConfig } from "../config"
 import { formatKeyBindings, useBindings, useKeymapSelector } from "../keymap"
 
@@ -326,7 +327,7 @@ export function DialogSelect<T>(props: DialogSelectProps<T>) {
       return true
     }
     if (!attempt()) {
-      requestAnimationFrame(() => {
+      scheduleFrame(() => {
         attempt()
       })
     }

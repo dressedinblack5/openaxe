@@ -27,25 +27,25 @@
   },
   "dark": {
     "palette": {
-      "neutral": "#15141b",
+      "neutral": "#0f0f0f",
       "ink": "#edecee",
       "primary": "#a277ff",
-      "accent": "#ff6767",
+      "accent": "#a277ff",
       "success": "#61ffca",
       "warning": "#ffca85",
       "error": "#ff6767",
-      "info": "#82e2ff",
+      "info": "#a277ff",
       "diffAdd": "#61ffca",
       "diffDelete": "#ff6767"
     },
     "overrides": {
-      "syntax-comment": "#6d6a7e",
-      "syntax-keyword": "#a277ff",
+      "syntax-comment": "#6d6d6d",
+      "syntax-keyword": "#f694ff",
       "syntax-string": "#61ffca",
-      "syntax-primitive": "#82e2ff",
-      "syntax-property": "#ffca85",
-      "syntax-type": "#61ffca",
-      "syntax-constant": "#ff6767"
+      "syntax-primitive": "#a277ff",
+      "syntax-property": "#a277ff",
+      "syntax-type": "#a277ff",
+      "syntax-constant": "#9dff65"
     }
   }
 }

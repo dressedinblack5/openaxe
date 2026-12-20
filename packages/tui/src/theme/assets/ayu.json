@@ -34,7 +34,10 @@
     "success": "darkAdded",
     "info": "darkTag",
     "text": "darkFg",
-    "textMuted": "darkFgMuted",
+    "textMuted": {
+      "dark": "#61656e",
+      "light": "#61656e"
+    },
     "background": "darkBg",
     "backgroundPanel": "darkPanel",
     "backgroundElement": "darkBgAlt",

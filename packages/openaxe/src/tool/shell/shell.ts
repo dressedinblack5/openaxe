@@ -31,6 +31,12 @@ export function wrapWithPkexec(command: string): string {
   return `pkexec ${trimmed}`
 }
 
+export function canAutoPkexec() {
+  if (process.platform === "win32") return false
+  if (!process.env.DISPLAY && !process.env.WAYLAND_DISPLAY) return false
+  return Bun.which("pkexec") !== null
+}
+
 export const Parameters = Schema.Struct({
   command: Schema.String.annotate({ description: "Shell command string to execute" }),
   workdir: Schema.optional(Schema.String).annotate({
@@ -84,7 +90,7 @@ export const ShellTool = define(
             : ins.directory
 
           // Auto-detect pkexec need or use explicit flag
-          const shouldUsePkexec = params.usePkexec ?? needsPkexec(params.command)
+          const shouldUsePkexec = params.usePkexec ?? (canAutoPkexec() && needsPkexec(params.command))
           const finalCommand = shouldUsePkexec ? wrapWithPkexec(params.command) : params.command
 
           yield* ctx.ask({

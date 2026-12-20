@@ -1,6 +1,6 @@
 process.title = "openaxe"
 
-import { mark } from "./cli/startup-timing"
+import { mark, report } from "./cli/startup-timing"
 mark("process-start")
 import yargs from "yargs"
 import { hideBin } from "yargs/helpers"
@@ -102,6 +102,7 @@ const cli = yargs(args)
       import("./cli/cmd/run").then((m) => m.RunCommand),
     ),
   )
+  .command(lazyCommand("generate", false, undefined, () => import("./cli/cmd/generate").then((m) => m.GenerateCommand)))
   .command(
     lazyCommand("debug", "debugging and troubleshooting tools", undefined, () =>
       import("./cli/cmd/debug").then((m) => m.DebugCommand),
@@ -210,5 +211,6 @@ try {
   }
   process.exitCode = 1
 } finally {
+  await report().catch(() => {})
   process.exit()
 }

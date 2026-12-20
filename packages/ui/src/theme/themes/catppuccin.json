@@ -4,39 +4,39 @@
   "id": "catppuccin",
   "light": {
     "palette": {
-      "neutral": "#f5e0dc",
+      "neutral": "#eff1f5",
       "ink": "#4c4f69",
-      "primary": "#7287fd",
-      "accent": "#d20f39",
+      "primary": "#1e66f5",
+      "accent": "#ea76cb",
       "success": "#40a02b",
       "warning": "#df8e1d",
       "error": "#d20f39",
-      "info": "#04a5e5",
-      "diffAdd": "#a6d189",
-      "diffDelete": "#e78284"
+      "info": "#179299",
+      "diffAdd": "#40a02b",
+      "diffDelete": "#d20f39"
     },
     "overrides": {
-      "syntax-comment": "#6c7086",
+      "syntax-comment": "#7c7f93",
       "syntax-keyword": "#8839ef",
       "syntax-primitive": "#1e66f5",
-      "syntax-constant": "#ca6702"
+      "syntax-constant": "#fe640b"
     }
   },
   "dark": {
     "palette": {
       "neutral": "#1e1e2e",
       "ink": "#cdd6f4",
-      "primary": "#b4befe",
-      "accent": "#f38ba8",
-      "success": "#a6d189",
-      "warning": "#f4b8e4",
+      "primary": "#89b4fa",
+      "accent": "#f5c2e7",
+      "success": "#a6e3a1",
+      "warning": "#f9e2af",
       "error": "#f38ba8",
-      "info": "#89dceb",
-      "diffAdd": "#94e2d5",
+      "info": "#94e2d5",
+      "diffAdd": "#a6e3a1",
       "diffDelete": "#f38ba8"
     },
     "overrides": {
-      "syntax-comment": "#6c7086",
+      "syntax-comment": "#9399b2",
       "syntax-keyword": "#cba6f7",
       "syntax-primitive": "#89b4fa",
       "syntax-constant": "#fab387"

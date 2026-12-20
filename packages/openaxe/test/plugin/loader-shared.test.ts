@@ -15,6 +15,7 @@ const { EventV2Bridge } = await import("../../src/event-v2-bridge")
 const { Npm } = await import("@opencode-ai/core/npm")
 const { TestConfig } = await import("../fixture/config")
 const { RuntimeFlags } = await import("../../src/effect/runtime-flags")
+const { PluginEnabled } = await import("../../src/plugin/enabled")
 
 afterEach(async () => {
   await disposeAllInstances()
@@ -106,6 +107,38 @@ describe("plugin.loader.shared", () => {
         Effect.gen(function* () {
           yield* load(tmp.path)
           expect(yield* Effect.promise(() => fs.readFile(tmp.extra.mark, "utf8"))).toBe("called")
+        }),
+    ),
+  )
+
+  it.live("skips a server plugin disabled in plugin_enabled state", () =>
+    withTmp(
+      async (dir) => {
+        const file = path.join(dir, "plugin.ts")
+        const mark = path.join(dir, "called.txt")
+        await Bun.write(
+          file,
+          [
+            "export default {",
+            "  id: 'demo.disabled',",
+            "  server: async () => {",
+            `    await Bun.write(${JSON.stringify(mark)}, "called")`,
+            "    return {}",
+            "  },",
+            "}",
+            "",
+          ].join("\n"),
+        )
+        await Bun.write(path.join(dir, "openaxe.json"), JSON.stringify({ plugin: [pathToFileURL(file).href] }, null, 2))
+        return { mark }
+      },
+      (tmp) =>
+        Effect.gen(function* () {
+          const read = spyOn(PluginEnabled, "read").mockResolvedValue({ "demo.disabled": false })
+          yield* Effect.addFinalizer(() => Effect.sync(() => read.mockRestore()))
+          yield* load(tmp.path)
+          const called = yield* Effect.promise(() => Bun.file(tmp.extra.mark).exists())
+          expect(called).toBe(false)
         }),
     ),
   )
