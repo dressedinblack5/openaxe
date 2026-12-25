@@ -71,8 +71,8 @@ async function tryResize(
 ): Promise<{ base64: string; width: number; height: number; bytes: number } | null> {
   try {
     const source = photon.PhotonImage.new_from_byteslice(imageBuffer)
-    let width = source.get_width()
-    let height = source.get_height()
+    const width = source.get_width()
+    const height = source.get_height()
 
     if (width <= maxWidth && height <= maxHeight) {
       const jpegBytes = source.get_bytes_jpeg(90)
