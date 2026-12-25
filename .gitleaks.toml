@@ -1,0 +1,18 @@
+title = "openaxe secret scanning"
+
+[extend]
+useDefault = true
+
+# Example strings in translated docs, i18n labels, generated SDK code, recorded
+# fixtures and e2e specs match generic-api-key. Verified-live scanning
+# (TruffleHog --only-verified) remains the gate for real credentials.
+[allowlist]
+description = "docs, i18n, generated and fixture false positives"
+paths = [
+  '''packages/web/src/content/docs/''',
+  '''packages/docs/''',
+  '''packages/.*/src/i18n/''',
+  '''packages/sdk/js/src/v2/gen/''',
+  '''packages/llm/test/fixtures/''',
+  '''packages/app/e2e/''',
+]
