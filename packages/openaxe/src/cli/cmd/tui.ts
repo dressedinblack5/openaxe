@@ -187,6 +187,20 @@ export const TuiCommand = cmd({
         describe: "start the minimal interactive interface",
         default: false,
       })
+      .option("attach", {
+        type: "string",
+        describe: "attach to a running openaxe server (requires --mini; or use the attach subcommand)",
+      })
+      .option("password", {
+        alias: ["p"],
+        type: "string",
+        describe: "basic auth password for --attach (defaults to OPENCODE_SERVER_PASSWORD)",
+      })
+      .option("username", {
+        alias: ["u"],
+        type: "string",
+        describe: "basic auth username for --attach (defaults to OPENCODE_SERVER_USERNAME or 'openaxe')",
+      })
       .option("replay", {
         type: "boolean",
         hidden: true,
@@ -234,6 +248,12 @@ export const TuiCommand = cmd({
     mark("native-lib-start")
 
     if (args.mini) {
+      if (args.project === "run") {
+        UI.error("--mini must be used without the run subcommand")
+        process.exitCode = 1
+        return
+      }
+
       const network = ["--port", "--hostname", "--mdns", "--no-mdns", "--mdns-domain", "--cors"].find((option) =>
         process.argv.some((arg) => arg === option || arg.startsWith(option + "=")),
       )
@@ -246,6 +266,9 @@ export const TuiCommand = cmd({
       const { runMini } = await import("./run")
       await runMini({
         directory: resolveThreadDirectory(args.project),
+        attach: args.attach,
+        password: args.password,
+        username: args.username,
         continue: args.continue,
         session: args.session,
         fork: args.fork,
@@ -263,6 +286,7 @@ export const TuiCommand = cmd({
       ["--no-replay", noReplay],
       ["--replay-limit", args.replayLimit !== undefined],
       ["--demo", args.demo !== undefined],
+      ["--attach", args.attach !== undefined],
     ].find((entry) => entry[1])?.[0]
     if (unsupported) {
       UI.error(`${unsupported} requires --mini`)
