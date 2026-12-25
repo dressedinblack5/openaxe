@@ -55,7 +55,7 @@ export const makePlatformResolver = (): PlatformResolver => ({
     const { platform, arch } = this.getCurrentPlatform()
     const normalizedArch = this.normalizeArch(arch)
 
-    let assetName = pattern
+    const assetName = pattern
       .replace("{version}", version)
       .replace("{platform}", platform)
       .replace("{arch}", normalizedArch)
