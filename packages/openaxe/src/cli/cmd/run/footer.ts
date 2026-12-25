@@ -35,6 +35,7 @@ import { SUBAGENT_INSPECTOR_ROWS } from "./footer.subagent"
 import { PROMPT_MAX_ROWS, TEXTAREA_MIN_ROWS } from "./footer.prompt"
 import { RunFooterView } from "./footer.view"
 import { RunScrollbackStream } from "./scrollback.surface"
+import { trace } from "./trace"
 import { RUN_THEME_FALLBACK, resolveRunTheme, type RunTheme } from "./theme"
 import { modelInfo } from "./variant.shared"
 import type {
@@ -336,7 +337,10 @@ export class RunFooter implements FooterApi {
           },
         }),
       this.renderer,
-    ).catch(() => {
+    ).catch((error) => {
+      trace()?.write("footer.render.error", {
+        error: error instanceof Error ? error.stack : String(error),
+      })
       if (!this.isGone) {
         this.close()
       }
