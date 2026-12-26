@@ -133,6 +133,13 @@ export interface Interface {
     delivery?: SessionInput.Delivery
     resume?: boolean
   }) => Effect.Effect<SessionInput.Admitted, NotFoundError | PromptConflictError>
+  readonly pendingPrompts: (
+    sessionID: SessionSchema.ID,
+  ) => Effect.Effect<SessionInput.Admitted[], NotFoundError>
+  readonly withdrawPrompt: (input: {
+    sessionID: SessionSchema.ID
+    messageID: SessionMessage.ID
+  }) => Effect.Effect<boolean, NotFoundError>
   readonly shell: (input: {
     id?: EventV2.ID
     sessionID: SessionSchema.ID
@@ -347,6 +354,14 @@ export const layer = Layer.effect(
           }),
         ),
       ),
+      pendingPrompts: Effect.fn("V2Session.pendingPrompts")(function* (sessionID) {
+        yield* result.get(sessionID)
+        return yield* SessionInput.listPending(db, sessionID)
+      }),
+      withdrawPrompt: Effect.fn("V2Session.withdrawPrompt")(function* (input) {
+        yield* result.get(input.sessionID)
+        return yield* SessionInput.withdraw(db, events, { sessionID: input.sessionID, id: input.messageID })
+      }),
       shell: Effect.fn("V2Session.shell")(function* () {
         return yield* new OperationUnavailableError({ operation: "shell" })
       }),

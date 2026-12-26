@@ -377,6 +377,87 @@ describe("SessionV2.prompt", () => {
     }),
   )
 
+  it.effect("lists pending prompts in admission order and withdraws before promotion", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const session = yield* SessionV2.Service
+      const first = yield* session.prompt({ sessionID, prompt: Prompt.make({ text: "First pending" }), resume: false })
+      const second = yield* session.prompt({
+        sessionID,
+        prompt: Prompt.make({ text: "Second pending" }),
+        resume: false,
+      })
+
+      expect((yield* session.pendingPrompts(sessionID)).map((item) => item.id)).toEqual([first.id, second.id])
+      expect(yield* session.withdrawPrompt({ sessionID, messageID: first.id })).toBe(true)
+      expect((yield* session.pendingPrompts(sessionID)).map((item) => item.id)).toEqual([second.id])
+      expect(yield* admitted(first.id)).toBeUndefined()
+      expect(yield* session.messages({ sessionID })).toEqual([])
+    }),
+  )
+
+  it.effect("returns false when withdrawing a promoted or unknown prompt", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const { db } = yield* Database.Service
+      const session = yield* SessionV2.Service
+      const events = yield* EventV2.Service
+      const message = yield* session.prompt({
+        sessionID,
+        prompt: Prompt.make({ text: "Promoted prompt" }),
+        resume: false,
+      })
+      yield* SessionInput.promoteSteers(db, events, sessionID, Number.MAX_SAFE_INTEGER)
+
+      expect(yield* session.withdrawPrompt({ sessionID, messageID: message.id })).toBe(false)
+      expect(yield* session.withdrawPrompt({ sessionID, messageID: SessionMessage.ID.create() })).toBe(false)
+      expect(yield* session.messages({ sessionID })).toMatchObject([{ id: message.id, type: "user" }])
+    }),
+  )
+
+  it.effect("reprojects a withdrawn prompt as absent after replay", () =>
+    Effect.gen(function* () {
+      yield* setup
+      const { db } = yield* Database.Service
+      const session = yield* SessionV2.Service
+      const events = yield* EventV2.Service
+      yield* session.prompt({
+        id: messageID,
+        sessionID,
+        prompt: Prompt.make({ text: "Withdrawn prompt" }),
+        resume: false,
+      })
+      expect(yield* session.withdrawPrompt({ sessionID, messageID })).toBe(true)
+      const recorded = yield* db
+        .select()
+        .from(EventTable)
+        .where(eq(EventTable.aggregate_id, sessionID))
+        .all()
+        .pipe(Effect.orDie)
+
+      yield* events.remove(sessionID)
+      yield* db.delete(SessionInputTable).where(eq(SessionInputTable.session_id, sessionID)).run().pipe(Effect.orDie)
+      yield* db
+        .delete(SessionMessageTable)
+        .where(eq(SessionMessageTable.session_id, sessionID))
+        .run()
+        .pipe(Effect.orDie)
+      yield* events.replayAll(
+        recorded.map((event) => ({
+          id: event.id,
+          aggregateID: event.aggregate_id,
+          seq: event.seq,
+          type: event.type,
+          data: event.data,
+        })),
+      )
+
+      expect(yield* admitted(messageID)).toBeUndefined()
+      expect(yield* session.pendingPrompts(sessionID)).toEqual([])
+      expect(yield* session.messages({ sessionID })).toEqual([])
+    }),
+  )
+
   it.effect("reprojects pending inbox input without scheduling execution", () =>
     Effect.gen(function* () {
       yield* setup
