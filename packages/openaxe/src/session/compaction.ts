@@ -290,6 +290,9 @@ export const layer = Layer.effect(
       const model = agent.model
         ? yield* provider.getModel(agent.model.providerID, agent.model.modelID).pipe(Effect.orDie)
         : yield* provider.getModel(userMessage.model.providerID, userMessage.model.modelID).pipe(Effect.orDie)
+      // Summarize on the small/free model when its context fits the session model's budget.
+      const small = agent.model ? undefined : yield* provider.getSmallModel(model.providerID)
+      const summaryModel = small && (small.limit.context ?? 0) >= (model.limit.context ?? 0) ? small : model
       const cfg = yield* config.get()
 
       const history = compactionPart && messages.at(-1)?.info.id === input.parentID ? messages.slice(0, -1) : messages
@@ -384,8 +387,8 @@ export const layer = Layer.effect(
           reasoning: 0,
           cache: { read: 0, write: 0 },
         },
-        modelID: model.id,
-        providerID: model.providerID,
+        modelID: summaryModel.id,
+        providerID: summaryModel.providerID,
         time: {
           created: Date.now(),
         },
@@ -394,7 +397,7 @@ export const layer = Layer.effect(
       const processor = yield* processors.create({
         assistantMessage: msg,
         sessionID: input.sessionID,
-        model,
+        model: summaryModel,
       })
       const result = yield* processor.process({
         user: userMessage,
@@ -409,7 +412,7 @@ export const layer = Layer.effect(
             content: [{ type: "text", text: compressedPrompt }],
           },
         ],
-        model,
+        model: summaryModel,
       })
 
       if (result === "compact") {
