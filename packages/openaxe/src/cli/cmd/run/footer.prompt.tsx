@@ -71,6 +71,7 @@ type PromptInput = {
   onSubmit: (input: RunPrompt) => boolean | Promise<boolean>
   onCycle: () => void
   onInterrupt: () => boolean
+  onQueuedOpen?: () => void
   onEditorOpen: (input: { value: string }) => Promise<string | undefined>
   onInputClear: () => void
   onExitRequest?: () => boolean
@@ -1023,6 +1024,22 @@ export function createPromptState(input: PromptInput): PromptState {
       },
     ],
     bindings: input.tuiConfig.keybinds.get("prompt.editor"),
+  }))
+
+  useBindings(() => ({
+    mode: OPENCODE_BASE_MODE,
+    enabled: () => input.prompt() && !visible() && baseBindingsEnabled() && input.onQueuedOpen !== undefined,
+    commands: [
+      {
+        name: "session.queued_prompts",
+        title: "Manage queued prompts",
+        category: "Session",
+        run() {
+          input.onQueuedOpen?.()
+        },
+      },
+    ],
+    bindings: input.tuiConfig.keybinds.get("session.queued_prompts"),
   }))
 
   useBindings(() => ({
