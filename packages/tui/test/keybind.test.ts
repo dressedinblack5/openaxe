@@ -55,6 +55,6 @@ test("default keybind keys are only duplicated where context-separated", () => {
   expect(duplicates).toEqual(allowed)
 })
 
-test("session_queued_prompts is unbound by default (no handler, <leader>q belongs to app_exit)", () => {
-  expect(TuiKeybind.parse({}).session_queued_prompts).toBe("none")
+test("session_queued_prompts defaults to <leader>Q, distinct from app_exit's <leader>q", () => {
+  expect(TuiKeybind.parse({}).session_queued_prompts).toBe("<leader>Q")
 })
