@@ -368,6 +368,8 @@ import type {
   V2SessionPermissionListResponses,
   V2SessionPermissionReplyErrors,
   V2SessionPermissionReplyResponses,
+  V2SessionPendingErrors,
+  V2SessionPendingResponses,
   V2SessionPromptErrors,
   V2SessionPromptResponses,
   V2SessionQuestionListErrors,
@@ -382,6 +384,8 @@ import type {
   V2SessionSwitchModelResponses,
   V2SessionWaitErrors,
   V2SessionWaitResponses,
+  V2SessionWithdrawErrors,
+  V2SessionWithdrawResponses,
   V2SkillListErrors,
   V2SkillListResponses,
   VcsApplyErrors,
@@ -4492,6 +4496,44 @@ export class Session2 extends HeyApiClient {
     )
     return (options?.client ?? this.client).post<SessionUnrevertResponses, SessionUnrevertErrors, ThrowOnError>({
       url: "/session/{sessionID}/unrevert",
+      ...options,
+      ...params,
+    })
+  }
+  /**
+   * List pending prompts
+   *
+   * List session inputs admitted but not yet promoted to a visible message, in admission order.
+   */
+  public pending<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "path", key: "sessionID" }] }])
+    return (options?.client ?? this.client).get<V2SessionPendingResponses, V2SessionPendingErrors, ThrowOnError>({
+      url: "/api/session/{sessionID}/pending",
+      ...options,
+      ...params,
+    })
+  }
+
+  /**
+   * Withdraw pending prompt
+   *
+   * Withdraw an admitted but not yet promoted prompt. A concurrent promotion makes this a no-op.
+   */
+  public withdraw<ThrowOnError extends boolean = false>(
+    parameters: {
+      sessionID: string
+      messageID: string
+    },
+    options?: Options<never, ThrowOnError>,
+  ) {
+    const params = buildClientParams([parameters], [{ args: [{ in: "path", key: "sessionID" }, { in: "path", key: "messageID" }] }])
+    return (options?.client ?? this.client).delete<V2SessionWithdrawResponses, V2SessionWithdrawErrors, ThrowOnError>({
+      url: "/api/session/{sessionID}/pending/:messageID",
       ...options,
       ...params,
     })
