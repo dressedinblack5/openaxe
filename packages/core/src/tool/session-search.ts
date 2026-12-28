@@ -19,7 +19,38 @@ export const Input = Schema.Struct({
   sessionID: Schema.optional(SessionSchema.ID).annotate({
     description: "Restrict the search to a single session",
   }),
+  since: Schema.optional(Schema.String).annotate({
+    description: 'At or after UTC ISO 8601, e.g. "2026-11-01" or "2026-11-01T12:00:00Z".',
+  }),
+  until: Schema.optional(Schema.String).annotate({
+    description: "At or before UTC ISO 8601 (date includes full day).",
+  }),
+  sort: Schema.optional(Schema.Literals(["relevance", "recent"])).annotate({
+    description: 'Search order; default "relevance" ("recent" = newest message first).',
+  }),
 })
+
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?(Z|[+-]\d{2}:\d{2})?)?$/
+
+function parseDate(value: string, bound: "start" | "end"): number | undefined {
+  const match = ISO_DATE.exec(value)
+  if (!match) return undefined
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const hasTime = match[4] !== undefined
+  const tz = match[8]
+  const iso = hasTime
+    ? tz
+      ? value
+      : `${value}Z`
+    : `${match[1]}-${match[2]}-${match[3]}T${bound === "end" ? "23:59:59.999" : "00:00:00.000"}Z`
+  const ms = Date.parse(iso)
+  if (!Number.isFinite(ms)) return undefined
+  const date = new Date(ms)
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return undefined
+  return ms
+}
 
 export const Output = Schema.Array(
   Schema.Struct({
@@ -53,9 +84,24 @@ export const layer = Layer.effectDiscard(
                 agent: context.agent,
                 source: { type: "tool", messageID: context.assistantMessageID, callID: context.toolCallID },
               })
+              const since = input.since === undefined ? undefined : parseDate(input.since, "start")
+              if (input.since !== undefined && since === undefined)
+                return yield* new ToolFailure({
+                  message: `Invalid since date ${JSON.stringify(input.since)}. Use UTC ISO 8601 (e.g. 2026-11-01 or 2026-11-01T12:00:00Z).`,
+                })
+              const until = input.until === undefined ? undefined : parseDate(input.until, "end")
+              if (input.until !== undefined && until === undefined)
+                return yield* new ToolFailure({
+                  message: `Invalid until date ${JSON.stringify(input.until)}. Use UTC ISO 8601 (e.g. 2026-11-01 or 2026-11-01T12:00:00Z).`,
+                })
+              if (since !== undefined && until !== undefined && since > until)
+                return yield* new ToolFailure({ message: `Invalid date range: since is after until.` })
               const results = yield* fts.search(input.query, {
                 limit: input.limit ?? 10,
                 sessionID: input.sessionID,
+                since,
+                until,
+                sort: input.sort,
               })
               return results.map((result) => ({
                 sessionID: result.sessionID,

@@ -278,6 +278,17 @@ describe("FTSIndex", () => {
       expect(yield* fts.search("fiber", { sessionID })).toHaveLength(2)
     }),
   )
+
+  ftsIt.effect("filters results by since and until", () =>
+    Effect.gen(function* () {
+      yield* setup
+      yield* seed
+      const fts = yield* FTSIndex.Service
+      expect(yield* fts.search("fiber", { since: 0, until: Date.now() + 60_000 })).toHaveLength(2)
+      expect(yield* fts.search("fiber", { since: Date.now() + 60_000 })).toEqual([])
+      expect(yield* fts.search("fiber", { until: 0 })).toEqual([])
+    }),
+  )
 })
 
 describe("SessionSearchTool", () => {

@@ -54,6 +54,19 @@ describe("Image", () => {
     }),
   )
 
+  it.effect("resizes webp attachments and updates mime", () =>
+    Effect.gen(function* () {
+      const photon = yield* Effect.promise(() => import("@silvia-odwyer/photon-node"))
+      const source = new photon.PhotonImage(new Uint8Array(Array.from({ length: 9_000 * 4 }, () => 255)), 9_000, 1)
+      const image = yield* Image.Service
+      const result = yield* image.normalize(part("image/webp", Buffer.from(source.get_bytes_webp()).toString("base64")))
+
+      source.free()
+      expect(result.mime).toBe("image/jpeg")
+      expect(result.url.startsWith(`data:${result.mime};base64,`)).toBe(true)
+    }),
+  )
+
   it.effect("resizes images that fit the byte limit but exceed dimension limits", () =>
     Effect.gen(function* () {
       const photon = yield* Effect.promise(() => import("@silvia-odwyer/photon-node"))
@@ -65,6 +78,7 @@ describe("Image", () => {
       )
 
       source.free()
+      expect(result.url.startsWith(`data:${result.mime};base64,`)).toBe(true)
       expect(resized.get_width()).toBeLessThanOrEqual(2_000)
       expect(resized.get_height()).toBeLessThanOrEqual(2_000)
       resized.free()
@@ -87,6 +101,7 @@ describe("Image", () => {
 
       expect(input.url.slice(input.url.indexOf(";base64,") + ";base64,".length).length).toBe(5 * 1024 * 1024)
       expect(result.url).not.toBe(input.url)
+      expect(result.url.startsWith(`data:${result.mime};base64,`)).toBe(true)
       expect(base64.length).toBeLessThan(5 * 1024 * 1024)
       expect(resized.get_width()).toBeLessThanOrEqual(2_000)
       expect(resized.get_height()).toBeLessThanOrEqual(2_000)

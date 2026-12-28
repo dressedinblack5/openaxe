@@ -240,7 +240,7 @@ export const layer = Layer.effect(
         })
       }
 
-      return { ...input, url: rebuildDataUrl("image/jpeg", result.base64) }
+      return { ...input, mime: "image/jpeg", url: rebuildDataUrl("image/jpeg", result.base64) }
     })
 
     return Service.of({ normalize })

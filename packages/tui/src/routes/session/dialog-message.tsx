@@ -6,6 +6,7 @@ import { useRoute } from "../../context/route"
 import { useClipboard } from "../../context/clipboard"
 import type { PromptInfo } from "../../component/prompt/history"
 import { stripPromptPartIDs as strip } from "../../prompt/part"
+import { useToast } from "../../ui/toast"
 
 export function DialogMessage(props: {
   messageID: string
@@ -17,6 +18,37 @@ export function DialogMessage(props: {
   const message = createMemo(() => sync.data.message[props.sessionID]?.find((x) => x.id === props.messageID))
   const route = useRoute()
   const clipboard = useClipboard()
+  const toast = useToast()
+  const pendingFiles = () => {
+    const rev = sync.session.get(props.sessionID)?.revert
+    return Boolean(rev?.snapshot && rev.diff)
+  }
+
+  function revert(files?: false) {
+    const msg = message()
+    if (!msg) return
+
+    void sdk.client.session.revert({
+      sessionID: props.sessionID,
+      messageID: msg.id,
+      ...(files === false ? { files: false } : {}),
+    })
+
+    if (props.setPrompt) {
+      const parts = sync.data.part[msg.id]
+      const promptInfo = parts.reduce(
+        (agg, part) => {
+          if (part.type === "text") {
+            if (!part.synthetic) agg.input += part.text
+          }
+          if (part.type === "file") agg.parts.push(strip(part))
+          return agg
+        },
+        { input: "", parts: [] as PromptInfo["parts"] },
+      )
+      props.setPrompt(promptInfo)
+    }
+  }
 
   return (
     <DialogSelect
@@ -27,30 +59,25 @@ export function DialogMessage(props: {
           value: "session.revert",
           description: "undo messages and file changes",
           onSelect: (dialog) => {
-            const msg = message()
-            if (!msg) return
-
-            void sdk.client.session.revert({
-              sessionID: props.sessionID,
-              messageID: msg.id,
-            })
-
-            if (props.setPrompt) {
-              const parts = sync.data.part[msg.id]
-              const promptInfo = parts.reduce(
-                (agg, part) => {
-                  if (part.type === "text") {
-                    if (!part.synthetic) agg.input += part.text
-                  }
-                  if (part.type === "file") agg.parts.push(strip(part))
-                  return agg
-                },
-                { input: "", parts: [] as PromptInfo["parts"] },
-              )
-              props.setPrompt(promptInfo)
-            }
-
+            revert()
             dialog.clear()
+          },
+        },
+        {
+          title: "Revert (keep files)",
+          value: "session.revert.keep-files",
+          description: pendingFiles() ? "file revert pending" : "undo messages only",
+          onSelect: (dialog) => {
+            if (!pendingFiles()) {
+              revert(false)
+              dialog.clear()
+              return
+            }
+            dialog.clear()
+            toast.show({
+              variant: "warning",
+              message: "Replacing the pending revert would restore files. Send a message or run /redo first.",
+            })
           },
         },
         {

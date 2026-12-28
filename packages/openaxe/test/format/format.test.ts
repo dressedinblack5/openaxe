@@ -206,21 +206,11 @@ describe("Format", () => {
       config: {
         formatter: {
           first: {
-            command: [
-              "node",
-              "-e",
-              "const fs = require('fs'); const file = process.argv[1]; fs.writeFileSync(file, fs.readFileSync(file, 'utf8') + 'A')",
-              "$FILE",
-            ],
+            command: ["sh", "-c", 'printf A >> "$1"', "sh", "$FILE"],
             extensions: [".seq"],
           },
           second: {
-            command: [
-              "node",
-              "-e",
-              "const fs = require('fs'); const file = process.argv[1]; fs.writeFileSync(file, fs.readFileSync(file, 'utf8') + 'B')",
-              "$FILE",
-            ],
+            command: ["sh", "-c", 'printf B >> "$1"', "sh", "$FILE"],
             extensions: [".seq"],
           },
         },

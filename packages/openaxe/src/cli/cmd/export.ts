@@ -214,14 +214,81 @@ function sanitize(data: { info: any; messages: any[] }) {
   }
 }
 
+export function renderMarkdown(exportData: { info: any; messages: any[] }): string {
+  const info = exportData.info ?? {}
+  const title = typeof info.title === "string" && info.title.trim() ? info.title.trim() : "Untitled session"
+  const time = (value: unknown) => {
+    const ms = typeof value === "number" ? value : Number(value)
+    return Number.isFinite(ms) ? new Date(ms).toLocaleString("en-US") : "Invalid Date"
+  }
+  const sections: string[] = []
+  for (const message of exportData.messages ?? []) {
+    const role = message?.info?.role
+    const parts = Array.isArray(message?.parts) ? message.parts : []
+    if (role === "user") {
+      const text = parts
+        .filter((part: any) => part?.type === "text" && !part.synthetic && typeof part.text === "string")
+        .map((part: any) => part.text.trim())
+        .filter(Boolean)
+        .join("\n\n")
+      if (text) sections.push(`## User\n\n${text}`)
+      continue
+    }
+    if (role !== "assistant") continue
+    const content: string[] = []
+    for (const part of parts) {
+      if (part?.type === "text" && typeof part.text === "string" && part.text.trim()) {
+        content.push(part.text.trim())
+      } else if (part?.type === "reasoning" && typeof part.text === "string" && part.text.trim()) {
+        content.push(`_Thinking:_\n\n${part.text.trim()}`)
+      } else if (part?.type === "tool") {
+        content.push(renderTool(part))
+      }
+    }
+    if (content.length) sections.push(`## Assistant\n\n${content.join("\n\n")}`)
+  }
+  const header = [
+    `# ${title}`,
+    `**Session ID:** ${info.id ?? ""}`,
+    `**Created:** ${time(info.time?.created)}`,
+    `**Updated:** ${time(info.time?.updated)}`,
+  ].join("\n")
+  return sections.length ? `${header}\n\n---\n\n${sections.join("\n\n---\n\n")}\n` : `${header}\n`
+}
+
+function renderTool(part: any): string {
+  const state = part.state ?? {}
+  const input =
+    typeof state.input === "string"
+      ? state.input
+      : state.input === undefined
+        ? "undefined"
+        : JSON.stringify(state.input, null, 2)
+  const output =
+    state.status === "error"
+      ? String(state.error ?? "")
+      : state.status === "completed"
+        ? String(state.output ?? "")
+        : ""
+  const body = state.status === "streaming" || state.status === "running" ? "" : output
+  return `**Tool: ${part.tool ?? ""}**\n\n**Input:**\n\`\`\`json\n${input}\n\`\`\`${body ? `\n\n${body}` : ""}`
+}
+
 export const ExportCommand = effectCmd({
   command: "export [sessionID]",
-  describe: "export session data as JSON",
+  describe: "export session data as JSON or Markdown",
   builder: (yargs) =>
     yargs
       .positional("sessionID", {
         describe: "session id to export",
         type: "string",
+      })
+      .option("format", {
+        alias: ["f"],
+        type: "string",
+        choices: ["json", "markdown"] as const,
+        default: "json" as const,
+        describe: "export format",
       })
       .option("sanitize", {
         describe: "redact sensitive transcript and file data",
@@ -232,7 +299,7 @@ export const ExportCommand = effectCmd({
   }),
 })
 
-const run = Effect.fn("Cli.export.body")(function* (args: { sessionID?: string; sanitize?: boolean }) {
+const run = Effect.fn("Cli.export.body")(function* (args: { sessionID?: string; sanitize?: boolean; format?: "json" | "markdown" }) {
   const { Session } = yield* Effect.promise(() => import("@/session/session"))
   const { SessionID } = yield* Effect.promise(() => import("../../session/schema"))
   const { autocomplete, intro, isCancel, log, outro } = yield* Effect.promise(() => import("@clack/prompts"))
@@ -284,8 +351,13 @@ const run = Effect.fn("Cli.export.body")(function* (args: { sessionID?: string; 
     const messages = yield* svc.messages({ sessionID: sessionInfo.id })
 
     const exportData = { info: sessionInfo, messages }
+    const output = args.sanitize ? sanitize(exportData) : exportData
 
-    process.stdout.write(JSON.stringify(args.sanitize ? sanitize(exportData) : exportData, null, 2))
-    process.stdout.write(EOL)
+    if (args.format === "markdown") {
+      process.stdout.write(renderMarkdown(output))
+    } else {
+      process.stdout.write(JSON.stringify(output, null, 2))
+      process.stdout.write(EOL)
+    }
   }).pipe(Effect.catchCause(() => fail(`Session not found: ${sessionID}`)))
 })

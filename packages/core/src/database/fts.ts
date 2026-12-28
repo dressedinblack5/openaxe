@@ -30,6 +30,12 @@ export interface SearchOptions {
   readonly limit?: number
   /** Restrict the search to a single session. */
   readonly sessionID?: SessionSchema.ID
+  /** Only messages created at or after this UTC epoch millisecond. */
+  readonly since?: number
+  /** Only messages created at or before this UTC epoch millisecond. */
+  readonly until?: number
+  /** Result order; defaults to relevance. */
+  readonly sort?: "relevance" | "recent"
 }
 
 export interface Interface {
@@ -230,6 +236,7 @@ export const layer = Layer.effect(
       )
       const limit = Math.min(Math.max(opts?.limit ?? 10, 1), MAX_RESULTS)
       const sessionFilter = opts?.sessionID
+      const recent = opts?.sort === "recent"
       const rows = yield* db
         .all<SearchRow>(
           sql`
@@ -247,7 +254,9 @@ export const layer = Layer.effect(
           LEFT JOIN session s ON s.id = f.session_id
           WHERE session_message_fts MATCH ${match}
           ${sessionFilter ? sql`AND f.session_id = ${sessionFilter}` : sql``}
-          ORDER BY rank ASC, m.seq DESC
+          ${opts?.since !== undefined ? sql`AND m.time_created >= ${opts.since}` : sql``}
+          ${opts?.until !== undefined ? sql`AND m.time_created <= ${opts.until}` : sql``}
+          ORDER BY ${recent ? sql`m.time_created DESC, rank ASC` : sql`rank ASC, m.seq DESC`}
           LIMIT ${limit}
         `,
         )

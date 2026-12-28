@@ -149,7 +149,7 @@ const cli = yargs(args)
     ),
   )
   .command(
-    lazyCommand("export [sessionID]", "export session data as JSON", undefined, () =>
+    lazyCommand("export [sessionID]", "export session data as JSON or Markdown", undefined, () =>
       import("./cli/cmd/export").then((m) => m.ExportCommand),
     ),
   )
