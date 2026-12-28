@@ -676,7 +676,17 @@ export function DialogSelect<T>(props: DialogSelectProps<T>) {
                             <Option
                               title={option.title}
                               titleView={option.titleView}
-                              footer={flatten() ? (option.category ?? option.footer) : option.footer}
+                              footer={
+                                flatten() && option.category
+                                  ? option.footer
+                                    ? (
+                                        <>
+                                          {option.category} · {option.footer}
+                                        </>
+                                      )
+                                    : option.category
+                                  : option.footer
+                              }
                               titleWidth={option.titleWidth}
                               truncateTitle={option.truncateTitle}
                               description={option.description !== category ? option.description : undefined}
