@@ -571,7 +571,9 @@ export class RunFooter implements FooterApi {
         return this.idle()
       }
 
-      await this.renderer.idle().catch(() => {})
+      if (this.state().phase === "idle") {
+        await this.renderer.idle().catch(() => {})
+      }
     })
   }
 

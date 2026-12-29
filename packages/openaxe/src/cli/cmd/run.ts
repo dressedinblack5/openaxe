@@ -928,7 +928,8 @@ export const RunCommand = effectCmd({
           const headers = new Headers(request.headers)
           const auth = ServerAuth.header()
           if (auth) headers.set("Authorization", auth)
-          return Server.Default().app.fetch(new Request(request, { headers }))
+          // Fresh signal: the in-process server must not die when the client's request signal fires after the response (promptAsync loop gets interrupted otherwise).
+          return Server.Default().app.fetch(new Request(request, { headers, signal: new AbortController().signal }))
         }) as typeof globalThis.fetch
 
         try {
@@ -996,6 +997,10 @@ type MiniCommandInput = {
 
 export async function runMini(input: MiniCommandInput) {
   if (!RunCommand.handler) throw new Error("Mini command handler is unavailable")
+  // Create OpenTUI's tree-sitter Worker before the handler's InstanceBootstrap loads plugins:
+  // Bun emits process "worker" for the global Worker, and Node-oriented plugins crash on it (worker.on).
+  const { getTreeSitterClient } = await import("@opentui/core")
+  getTreeSitterClient()
   await RunCommand.handler({
     $0: "openaxe",
     _: ["mini"],

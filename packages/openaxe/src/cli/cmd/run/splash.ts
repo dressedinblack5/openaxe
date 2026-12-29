@@ -133,7 +133,7 @@ function build(input: SplashWriterInput, kind: "entry" | "exit", ctx: Scrollback
     }
 
     push(lines, 0, top + 1, label, left, undefined, TextAttributes.DIM)
-    push(lines, label.length, top + 1, `opencode --mini -s ${meta.session_id}`, right, undefined, TextAttributes.BOLD)
+    push(lines, label.length, top + 1, `openaxe --mini -s ${meta.session_id}`, right, undefined, TextAttributes.BOLD)
     height = top + 2
   }
 
