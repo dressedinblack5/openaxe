@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { expectRejects } from "../fixture/expect"
 import {
   accessTokenIsExpiring,
   buildAuthorizeUrl,
@@ -326,7 +327,8 @@ describe("plugin.xai", () => {
       ).auth!.loader!(async () => ({ type: "oauth", access: "old", refresh: "rt-old", expires: 0 }), {} as any)
 
       await opts.fetch!(new URL("/chat/completions", server.url), { headers: {} })
-      expect(opts.fetch!(new URL("/chat/completions", server.url), { headers: {} })).rejects.toThrow(
+      await expectRejects(
+        opts.fetch!(new URL("/chat/completions", server.url), { headers: {} }),
         /xAI token refresh failed \(503\)/,
       )
       await opts.fetch!(new URL("/chat/completions", server.url), { headers: {} })
@@ -401,7 +403,7 @@ describe("plugin.xai", () => {
         await XaiAuthPlugin(input, { tokenUrl: "http://127.0.0.1:9/oauth2/token" })
       ).auth!.loader!(async () => ({ type: "oauth", access: "old", refresh: "rt", expires: 0 }), {} as any)
 
-      expect(opts.fetch!("https://api.x.ai/v1/chat/completions", { headers: {} })).rejects.toThrow()
+      await expectRejects(opts.fetch!("https://api.x.ai/v1/chat/completions", { headers: {} }))
     })
   })
 
@@ -474,10 +476,12 @@ describe("plugin.xai", () => {
       expect(parsed.get("scope")).toContain("offline_access")
       expect(parsed.get("scope")).toContain("grok-cli:access")
       expect(parsed.get("scope")).toContain("api:access")
-      expect(requestDeviceCode({ deviceAuthorizationUrl: new URL("/error", server.url).toString() })).rejects.toThrow(
+      await expectRejects(
+        requestDeviceCode({ deviceAuthorizationUrl: new URL("/error", server.url).toString() }),
         /429.*rate limited/,
       )
-      expect(requestDeviceCode({ deviceAuthorizationUrl: new URL("/missing", server.url).toString() })).rejects.toThrow(
+      await expectRejects(
+        requestDeviceCode({ deviceAuthorizationUrl: new URL("/missing", server.url).toString() }),
         /missing device_code/,
       )
     })
@@ -527,7 +531,7 @@ describe("plugin.xai", () => {
         [{ error: "server_error", error_description: "oops" }, /500.*oops/],
       ] as const) {
         using server = makeServer(() => Response.json(body, { status: 500 }))
-        expect(
+        await expectRejects(
           pollDeviceCodeToken(
             {
               device_code: "DC",
@@ -538,12 +542,13 @@ describe("plugin.xai", () => {
             },
             { sleep: async () => {}, tokenUrl: new URL("/oauth2/token", server.url).toString() },
           ),
-        ).rejects.toThrow(error)
+          error,
+        )
       }
 
       using pending = makeServer(() => Response.json({ error: "authorization_pending" }, { status: 400 }))
       let tick = 0
-      expect(
+      await expectRejects(
         pollDeviceCodeToken(
           { device_code: "DC", user_code: "UC", verification_uri: "https://x.ai/device", interval: 1, expires_in: 1 },
           {
@@ -552,7 +557,8 @@ describe("plugin.xai", () => {
             tokenUrl: new URL("/oauth2/token", pending.url).toString(),
           },
         ),
-      ).rejects.toThrow(/timed out/)
+        /timed out/,
+      )
     })
 
     test("pollDeviceCodeToken normalizes bad interval and expires_in values", async () => {

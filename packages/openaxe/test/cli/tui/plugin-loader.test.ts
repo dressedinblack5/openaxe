@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, spyOn, test } from "bun:test"
+import { expectRejects } from "../../fixture/expect"
 import fs from "fs/promises"
 import path from "path"
 import { pathToFileURL } from "url"
@@ -650,11 +651,11 @@ test("continues loading when a plugin is missing config metadata", async () => {
   try {
     await TuiPluginRuntime.init({ api: createTuiPluginApi(), config })
     // bad plugin was skipped (no metadata entry)
-    expect(fs.readFile(path.join(tmp.path, "bad.txt"), "utf8")).rejects.toThrow()
+    await expectRejects(fs.readFile(path.join(tmp.path, "bad.txt"), "utf8"))
     // good plugin loaded fine
-    expect(fs.readFile(tmp.extra.goodMarker, "utf8")).resolves.toBe("called")
+    expect(await fs.readFile(tmp.extra.goodMarker, "utf8")).toBe("called")
     // bare string spec gets undefined options
-    expect(fs.readFile(tmp.extra.bareMarker, "utf8")).resolves.toBe("undefined")
+    expect(await fs.readFile(tmp.extra.bareMarker, "utf8")).toBe("undefined")
   } finally {
     await TuiPluginRuntime.dispose()
     cwd.mockRestore()
@@ -715,7 +716,7 @@ test("does not wait on permanent tui plugin startup failures", async () => {
     })
 
     expect(wait).toHaveBeenCalledTimes(0)
-    expect(fs.readFile(tmp.extra.marker, "utf8")).resolves.toBe("called")
+    expect(await fs.readFile(tmp.extra.marker, "utf8")).toBe("called")
     expect(TuiPluginRuntime.list().find((item) => item.id === "demo.good.after-bad")?.active).toBe(true)
     expect(TuiPluginRuntime.list().some((item) => item.spec === tmp.extra.binarySpec)).toBe(false)
     expect(TuiPluginRuntime.list().some((item) => item.spec === tmp.extra.invalidShapeSpec)).toBe(false)
@@ -840,7 +841,7 @@ test("does not bootstrap server plugins while initializing tui plugins", async (
   const mock = mockTuiRuntime(tmp.path, [])
   try {
     await TuiPluginRuntime.init({ api: createTuiPluginApi(), config: mock.config })
-    expect(fs.stat(tmp.extra.marker)).rejects.toThrow()
+    await expectRejects(fs.stat(tmp.extra.marker))
   } finally {
     await TuiPluginRuntime.dispose()
     mock.restore()
@@ -1014,7 +1015,7 @@ test("plugin keymap proxy preserves real keymap receiver", async () => {
       }),
     })
 
-    expect(fs.readFile(tmp.extra.marker, "utf8")).resolves.toBe("ok")
+    expect(await fs.readFile(tmp.extra.marker, "utf8")).toBe("ok")
     expect(harness.keymap.getData("demo.receiver")).toBe("ok")
   } finally {
     await TuiPluginRuntime.dispose()
@@ -1296,7 +1297,7 @@ test("updates installed theme when plugin metadata changes", async () => {
   try {
     await TuiPluginRuntime.init({ api: mkApi(), config: mkConfig() })
     await TuiPluginRuntime.dispose()
-    expect(fs.readFile(tmp.extra.dest, "utf8")).resolves.toContain("#111111")
+    expect(await fs.readFile(tmp.extra.dest, "utf8")).toContain("#111111")
 
     await Bun.write(tmp.extra.themePath, JSON.stringify({ theme: { primary: "#222222" } }, null, 2))
     await Bun.write(

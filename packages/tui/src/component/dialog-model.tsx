@@ -29,7 +29,11 @@ import { useSync } from "../context/sync"
 export function formatContext(tokens: number | undefined) {
   if (!tokens || tokens <= 0) return undefined
   if (tokens >= 1_000_000) return `${Number((tokens / 1_000_000).toFixed(1))}M`
-  if (tokens >= 1_000) return `${Number((tokens / 1_000).toFixed(1))}K`
+  if (tokens >= 1_000) {
+    const k = Number((tokens / 1_000).toFixed(1))
+    if (k >= 1000) return `${Number((tokens / 1_000_000).toFixed(1))}M`
+    return `${k}K`
+  }
   return String(tokens)
 }
 
@@ -207,10 +211,9 @@ export function DialogModel(props: {
   )
 }
 
-export function sortModelOptions<T extends { footer?: string; free?: boolean; releaseDate: string | number; title: string }>(
-  options: T[],
-  newestFirst: boolean,
-) {
+export function sortModelOptions<
+  T extends { footer?: string; free?: boolean; releaseDate: string | number; title: string },
+>(options: T[], newestFirst: boolean) {
   if (newestFirst) return sortBy(options, [(option) => option.releaseDate, "desc"], (option) => option.title)
   return sortBy(
     options,

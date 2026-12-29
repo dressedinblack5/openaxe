@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { expectRejects } from "../fixture/expect"
 import { withTimeout } from "../../src/util/timeout"
 
 describe("util.timeout", () => {
@@ -16,6 +17,6 @@ describe("util.timeout", () => {
       setTimeout(() => resolve("slow"), 200)
     })
 
-    expect(withTimeout(slowPromise, 50)).rejects.toThrow("Operation timed out after 50ms")
+    await expectRejects(withTimeout(slowPromise, 50), "Operation timed out after 50ms")
   })
 })

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { expectRejects } from "../fixture/expect"
 import { EventEmitter } from "node:events"
 import { createServer, type IncomingMessage, type Server as HttpServer } from "node:http"
 import net, { type AddressInfo, type Socket } from "node:net"
@@ -31,25 +32,27 @@ describe("plugin.openai.ws", () => {
   test("enforces websocket connect timeout", async () => {
     await using server = await createHangingTcpServer()
 
-    expect(
+    await expectRejects(
       OpenAIWebSocket.connectResponsesWebSocket({
         url: server.wsUrl,
         headers: {},
         timeout: 20,
       }),
-    ).rejects.toThrow("WebSocket connect timed out")
+      "WebSocket connect timed out",
+    )
   })
 
   test("surfaces websocket upgrade rejection messages", async () => {
     await using server = await createRejectingWebSocketServer(() => {})
 
     // Bun 1.3.14 (CI) reports "Expected 101 status code"; 1.4.5 appends ": 401".
-    expect(
+    await expectRejects(
       OpenAIWebSocket.connectResponsesWebSocket({
         url: server.wsUrl,
         headers: {},
       }),
-    ).rejects.toThrow(/401|Expected 101 status code/)
+      /401|Expected 101 status code/,
+    )
   })
 
   test("enforces websocket send idle timeout", async () => {

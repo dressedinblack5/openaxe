@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, mock, spyOn, test } from "bun:test"
+import { expectRejects } from "../../fixture/expect"
 import { OpencodeClient, type GlobalEvent } from "@opencode-ai/sdk/v2"
 import { createSessionTransport } from "@/cli/cmd/run/stream.transport"
 import type { FooterApi, FooterEvent, LocalReplayRow, RunFilePart, StreamCommit } from "@/cli/cmd/run/types"
@@ -2254,7 +2255,7 @@ describe("run stream transport", () => {
     })
 
     try {
-      expect(
+      await expectRejects(
         transport.runPromptTurn({
           agent: undefined,
           model: undefined,
@@ -2263,7 +2264,8 @@ describe("run stream transport", () => {
           files: [],
           includeFiles: false,
         }),
-      ).rejects.toThrow("boom")
+        "boom",
+      )
     } finally {
       await transport.close()
     }
@@ -2302,7 +2304,7 @@ describe("run stream transport", () => {
     })
 
     try {
-      expect(
+      await expectRejects(
         transport.runPromptTurn({
           agent: undefined,
           model: undefined,
@@ -2311,7 +2313,8 @@ describe("run stream transport", () => {
           files: [],
           includeFiles: false,
         }),
-      ).rejects.toThrow("instance disposed")
+        "instance disposed",
+      )
     } finally {
       await transport.close()
     }
@@ -2343,7 +2346,7 @@ describe("run stream transport", () => {
         signal: ctrl.signal,
       })
 
-      expect(
+      await expectRejects(
         transport.runPromptTurn({
           agent: undefined,
           model: undefined,
@@ -2352,7 +2355,8 @@ describe("run stream transport", () => {
           files: [],
           includeFiles: false,
         }),
-      ).rejects.toThrow("prompt already running")
+        "prompt already running",
+      )
 
       ctrl.abort()
       await task

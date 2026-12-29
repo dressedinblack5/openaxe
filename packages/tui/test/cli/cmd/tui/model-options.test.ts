@@ -47,6 +47,8 @@ describe("formatContext", () => {
   test("formats context limits compactly and hides missing values", () => {
     expect(formatContext(128000)).toBe("128K")
     expect(formatContext(200000)).toBe("200K")
+    expect(formatContext(999949)).toBe("999.9K")
+    expect(formatContext(999999)).toBe("1M")
     expect(formatContext(1000000)).toBe("1M")
     expect(formatContext(0)).toBeUndefined()
     expect(formatContext(undefined)).toBeUndefined()

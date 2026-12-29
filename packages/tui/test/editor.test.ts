@@ -19,7 +19,9 @@ test("rejects when the external editor cannot start", async () => {
     currentRenderBuffer: { clear() {} },
   }
 
-  expect(openEditor({ value: "original", renderer: renderer as never })).rejects.toThrow()
+  expect(
+    await openEditor({ value: "original", renderer: renderer as never }).catch((error: unknown) => error),
+  ).toBeInstanceOf(Error)
 })
 
 test("normalizes a single trailing editor newline for one-line prompts", () => {

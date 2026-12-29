@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { expectRejects } from "../../fixture/expect"
 import { runPromptQueue } from "@/cli/cmd/run/runtime.queue"
 import type { FooterApi, FooterEvent, RunPrompt, StreamCommit } from "@/cli/cmd/run/types"
 
@@ -476,6 +477,6 @@ describe("run runtime queue", () => {
     })
 
     ui.submit("one")
-    expect(task).rejects.toThrow("boom")
+    await expectRejects(task, "boom")
   })
 })
