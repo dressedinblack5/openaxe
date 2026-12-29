@@ -11637,6 +11637,68 @@ export type V2SessionPromptResponses = {
 
 export type V2SessionPromptResponse = V2SessionPromptResponses[keyof V2SessionPromptResponses]
 
+export type V2SessionPendingData = {
+  body?: never
+  path: {
+    sessionID: string
+  }
+  query?: never
+  url: "/api/session/{sessionID}/pending"
+}
+
+export type V2SessionPendingErrors = {
+  /**
+   * SessionNotFoundError
+   */
+  404: SessionNotFoundError
+}
+export type V2SessionPendingError = V2SessionPendingErrors[keyof V2SessionPendingErrors]
+
+export type V2SessionPendingResponses = {
+  /**
+   * Success
+   */
+  200: {
+    data: SessionInputAdmitted[]
+  }
+}
+export type V2SessionPendingResponse = V2SessionPendingResponses[keyof V2SessionPendingResponses]
+
+export type V2SessionWithdrawData = {
+  body?: never
+  path: {
+    sessionID: string
+    messageID: string
+  }
+  query?: never
+  url: "/api/session/{sessionID}/pending/:messageID"
+}
+
+export type V2SessionWithdrawErrors = {
+  /**
+   * InvalidRequestError
+   */
+  400: InvalidRequestError
+  /**
+   * UnauthorizedError
+   */
+  401: UnauthorizedError
+  /**
+   * SessionNotFoundError
+   */
+  404: SessionNotFoundError
+}
+export type V2SessionWithdrawError = V2SessionWithdrawErrors[keyof V2SessionWithdrawErrors]
+
+export type V2SessionWithdrawResponses = {
+  /**
+   * <No Content>
+   */
+  204: void
+}
+export type V2SessionWithdrawResponse = V2SessionWithdrawResponses[keyof V2SessionWithdrawResponses]
+
+
 export type V2SessionCompactData = {
   body?: never
   path: {

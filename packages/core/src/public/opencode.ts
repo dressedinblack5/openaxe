@@ -59,6 +59,8 @@ export const layer = Layer.effect(
             prompt: input.prompt,
             delivery: input.delivery,
           }),
+        pendingPrompts: sessions.pendingPrompts,
+        withdrawPrompt: (input) => sessions.withdrawPrompt({ sessionID: input.sessionID, messageID: input.messageID }),
         messages: (input) =>
           sessions.messages({
             sessionID: input.sessionID,

@@ -77,6 +77,7 @@ import { getScrollAcceleration } from "../../util/scroll"
 import { collapseToolOutput } from "../../util/collapse-tool-output"
 import { usePluginRuntime } from "../../plugin/runtime"
 import { DialogRetryAction } from "../../component/dialog-retry-action"
+import { DialogQueuedPrompts } from "../../component/dialog-queued-prompts"
 import { getRevertDiffFiles } from "../../util/revert-diff"
 import { OPENCODE_BASE_MODE, useBindings, useCommandShortcut, useOpencodeKeymap } from "../../keymap"
 import { usePathFormatter } from "../../context/path-format"
@@ -1165,6 +1166,24 @@ export function Session() {
   }))
 
   const revertInfo = createMemo(() => session()?.revert)
+
+  const openQueuedPrompts = () => {
+    dialog.replace(() => <DialogQueuedPrompts sessionID={route.sessionID} promptRef={prompt} />)
+  }
+
+  useBindings(() => ({
+    mode: OPENCODE_BASE_MODE,
+    bindings: tuiConfig.keybinds.get("session.queued_prompts"),
+    commands: [
+      {
+        name: "session.queued_prompts",
+        title: "Queued prompts",
+        category: "Session",
+        run: openQueuedPrompts,
+      },
+    ],
+  }))
+
   const revertMessageID = createMemo(() => revertInfo()?.messageID)
 
   const revertDiffFiles = createMemo(() => getRevertDiffFiles(revertInfo()?.diff ?? ""))

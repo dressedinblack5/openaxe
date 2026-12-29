@@ -290,3 +290,58 @@ export const promoteNextQueued = Effect.fn("SessionInput.promoteNextQueued")(fun
     .pipe(Effect.orDie)
   return row === undefined ? false : yield* publish(db, events, sessionID, [row]).pipe(Effect.as(true))
 })
+
+export const listPending = Effect.fn("SessionInput.listPending")(function* (
+  db: DatabaseService,
+  sessionID: SessionSchema.ID,
+) {
+  const rows = yield* db
+    .select()
+    .from(SessionInputTable)
+    .where(and(eq(SessionInputTable.session_id, sessionID), isNull(SessionInputTable.promoted_seq)))
+    .orderBy(asc(SessionInputTable.admitted_seq))
+    .all()
+    .pipe(Effect.orDie)
+  return rows.map(fromRow)
+})
+
+export const projectWithdrawn = Effect.fn("SessionInput.projectWithdrawn")(function* (
+  db: DatabaseService,
+  input: {
+    readonly id: SessionMessage.ID
+    readonly sessionID: SessionSchema.ID
+  },
+) {
+  // Delete-if-pending keeps replay idempotent and lets a concurrent promotion win the race.
+  yield* db
+    .delete(SessionInputTable)
+    .where(
+      and(
+        eq(SessionInputTable.id, input.id),
+        eq(SessionInputTable.session_id, input.sessionID),
+        isNull(SessionInputTable.promoted_seq),
+      ),
+    )
+    .run()
+    .pipe(Effect.orDie)
+  return undefined
+})
+
+export const withdraw = Effect.fn("SessionInput.withdraw")(function* (
+  db: DatabaseService,
+  events: EventV2.Interface,
+  input: {
+    readonly id: SessionMessage.ID
+    readonly sessionID: SessionSchema.ID
+  },
+) {
+  const existing = yield* find(db, input.id)
+  if (existing === undefined || existing.sessionID !== input.sessionID || existing.promotedSeq !== undefined)
+    return false
+  yield* events.publish(SessionEvent.PromptWithdrawn, {
+    sessionID: input.sessionID,
+    messageID: input.id,
+    timestamp: yield* DateTime.now,
+  })
+  return true
+})
