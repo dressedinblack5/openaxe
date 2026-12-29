@@ -20,6 +20,7 @@ import { Config } from "@/config/config"
 import { Plugin } from "@/plugin"
 import { ConfigMCPV1 } from "@opencode-ai/core/v1/config/mcp"
 import { InstallationVersion } from "@opencode-ai/core/installation/version"
+import { Flag } from "@opencode-ai/core/flag/flag"
 import { withTimeout } from "@/util/timeout"
 import { FSUtil } from "@opencode-ai/core/fs-util"
 import { McpOAuthProvider, OAUTH_CALLBACK_PATH } from "./oauth-provider"
@@ -400,10 +401,9 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
       let command = mcp.command
       if (key === "codegraph") {
         const runtime = yield* Codegraph.ensureCodegraphRuntime().pipe(
-          Effect.catch((error) => {
-            Effect.logWarning("codegraph runtime unavailable", { error: String(error) }).pipe(Effect.runFork)
-            return Effect.succeed(undefined)
-          }),
+          Effect.catch((error) =>
+            Effect.logWarning("codegraph runtime unavailable", { error: String(error) }).pipe(Effect.as(undefined)),
+          ),
         )
         if (runtime) command = [...runtime, "serve", "--mcp"]
       }
@@ -437,8 +437,9 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
         })),
         Effect.catch((error): Effect.Effect<{ client: MCPClient | undefined; status: Status }> => {
           const msg = error instanceof Error ? error.message : String(error)
-          Effect.logError("MCP connectLocal failed", { key, type: mcp.type, error: msg }).pipe(Effect.runFork)
-          return Effect.succeed({ client: undefined, status: { status: "failed", error: msg } })
+          return Effect.logError("MCP connectLocal failed", { key, type: mcp.type, error: msg }).pipe(
+            Effect.as({ client: undefined, status: { status: "failed", error: msg } }),
+          )
         }),
         Effect.ensuring(Effect.sync(() => pending?.delete(transport))),
       )
@@ -603,7 +604,7 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
           existingCodegraph.type === "local" &&
           existingCodegraph.enabled === false &&
           existingCodegraph.command[0] === "codegraph"
-        if ((!isMcpConfigured(existingCodegraph) && !mcpConfigured) || probeFailed) {
+        if (!Flag.OPENCODE_PURE && ((!isMcpConfigured(existingCodegraph) && !mcpConfigured) || probeFailed)) {
           servers.codegraph = {
             type: "local",
             command: Codegraph.resolveCodegraphCommandSync() ?? ["codegraph", "serve", "--mcp"],

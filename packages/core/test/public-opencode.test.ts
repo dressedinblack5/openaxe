@@ -21,8 +21,10 @@ describe("public native OpenCode API", () => {
         "list",
         "message",
         "messages",
+        "pendingPrompts",
         "prompt",
         "switchModel",
+        "withdrawPrompt",
       ])
       expect(Session.ID.create()).toStartWith("ses_")
       expect(Session.MessageID.create()).toStartWith("msg_")
