@@ -87,6 +87,26 @@ export function normalizeCustomProviderID(value: string) {
   return providerID
 }
 
+// After saving a credential the instance is disposed; the bootstrap must not be
+// fatal here or a transient fetch failure during instance recreation closes the TUI.
+async function bootstrapAfterAuth(sync: ReturnType<typeof useSync>, toast: ReturnType<typeof useToast>) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      await sync.bootstrap({ fatal: false })
+      return
+    } catch (error) {
+      if (attempt === 2) {
+        toast.show({
+          variant: "error",
+          message: error instanceof Error ? error.message : "Failed to refresh providers after saving credential",
+        })
+        return
+      }
+      await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)))
+    }
+  }
+}
+
 export function createDialogProviderOptions() {
   const sync = useSync()
   const dialog = useDialog()
@@ -278,7 +298,7 @@ function AutoMethod(props: AutoMethodProps) {
       return
     }
     await sdk.client.instance.dispose()
-    await sync.bootstrap()
+    await bootstrapAfterAuth(sync, toast)
     dialog.replace(() => <DialogModel providerID={props.providerID} />)
   })
 
@@ -315,6 +335,7 @@ function CodeMethod(props: CodeMethodProps) {
   const sdk = useSDK()
   const sync = useSync()
   const dialog = useDialog()
+  const toast = useToast()
   const [error, setError] = createSignal(false)
 
   return (
@@ -329,7 +350,7 @@ function CodeMethod(props: CodeMethodProps) {
         })
         if (!error) {
           await sdk.client.instance.dispose()
-          await sync.bootstrap()
+          await bootstrapAfterAuth(sync, toast)
           dialog.replace(() => <DialogModel providerID={props.providerID} />)
           return
         }
@@ -401,7 +422,7 @@ function ApiMethod(props: ApiMethodProps) {
           },
         })
         await sdk.client.instance.dispose()
-        await sync.bootstrap()
+        await bootstrapAfterAuth(sync, toast)
         if (props.custom && !sync.data.provider_next.all.some((provider) => provider.id === props.providerID)) {
           toast.show({
             variant: "info",

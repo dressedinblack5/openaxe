@@ -2252,6 +2252,16 @@ export const layer = Layer.effect(
         }
       }
 
+      // Free models (opencode's *-free tier, $0) beat paid priority picks for side tasks.
+      if (providerID.startsWith("opencode")) {
+        const free = Object.values(provider.models).filter((item) => item.cost.input === 0 && item.cost.output === 0)
+        const preferred =
+          free.find((item) => item.id.includes("-free")) ??
+          free.find((item) => /\b(nano|flash|lite|mini|haiku|small|fast)\b/i.test(item.id)) ??
+          free[0]
+        if (preferred) return preferred
+      }
+
       const defaultPriority = [
         "claude-haiku-4-5",
         "claude-haiku-4.5",

@@ -310,7 +310,7 @@ export function deriveNewContentsFromChunks(
 ): ApplyPatchFileUpdate {
   const originalContent = split(originalText)
 
-  let originalLines = originalContent.text.split("\n")
+  const originalLines = originalContent.text.split("\n")
 
   // Drop trailing empty element for consistent line counting
   if (originalLines.length > 0 && originalLines[originalLines.length - 1] === "") {

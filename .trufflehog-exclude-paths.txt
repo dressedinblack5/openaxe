@@ -1,0 +1,11 @@
+packages/web/src/content/docs/
+packages/docs/
+packages/.*/src/i18n/
+packages/sdk/js/src/v2/gen/
+packages/llm/test/fixtures/
+packages/app/e2e/
+packages/http-recorder/test/record-replay.test.ts
+packages/openaxe/src/plugin/digitalocean.ts
+packages/opencode/src/plugin/digitalocean.ts
+packages/codemode/test/
+^infra/

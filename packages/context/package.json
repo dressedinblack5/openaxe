@@ -12,8 +12,7 @@
     "./adapters/plugin-context": "./src/adapters/plugin-context.ts"
   },
   "scripts": {
-    "typecheck": "bun tsc --noEmit",
-    "test": "bun test --timeout 30000"
+    "typecheck": "bun tsc --noEmit"
   },
   "dependencies": {
     "effect": "4.0.0-beta.82",

@@ -3,3 +3,20 @@ afa57acfda894e0ebf3c637dd710310b705c0a2f:packages/http-recorder/test/record-repl
 afa57acfda894e0ebf3c637dd710310b705c0a2f:packages/http-recorder/test/record-replay.test.ts:generic-api-key:92
 afa57acfda894e0ebf3c637dd710310b705c0a2f:packages/http-recorder/test/record-replay.test.ts:generic-api-key:146
 afa57acfda894e0ebf3c637dd710310b705c0a2f:packages/http-recorder/test/record-replay.test.ts:gcp-api-key:71
+# Same fixtures at current lines/commits (history scan sees both ranges).
+fcd59b330f2e405db79afd12afac161022110d15:packages/http-recorder/test/record-replay.test.ts:generic-api-key:136
+fcd59b330f2e405db79afd12afac161022110d15:packages/http-recorder/test/record-replay.test.ts:generic-api-key:159
+fcd59b330f2e405db79afd12afac161022110d15:packages/http-recorder/test/record-replay.test.ts:generic-api-key:628
+fcd59b330f2e405db79afd12afac161022110d15:packages/http-recorder/test/record-replay.test.ts:gcp-api-key:138
+337fd144d2ba144743368f78d9579a99cce175bd:packages/http-recorder/test/record-replay.test.ts:generic-api-key:136
+337fd144d2ba144743368f78d9579a99cce175bd:packages/http-recorder/test/record-replay.test.ts:generic-api-key:159
+337fd144d2ba144743368f78d9579a99cce175bd:packages/http-recorder/test/record-replay.test.ts:generic-api-key:628
+337fd144d2ba144743368f78d9579a99cce175bd:packages/http-recorder/test/record-replay.test.ts:gcp-api-key:138
+# DigitalOcean OAuth client_id is a public identifier embedded in the client, not a credential.
+fcd59b330f2e405db79afd12afac161022110d15:packages/openaxe/src/plugin/digitalocean.ts:generic-api-key:7
+337fd144d2ba144743368f78d9579a99cce175bd:packages/opencode/src/plugin/digitalocean.ts:generic-api-key:8
+# Historical-only paths (removed from working tree), generic-api-key false positives.
+337fd144d2ba144743368f78d9579a99cce175bd:packages/console/app/package.json:generic-api-key:9
+337fd144d2ba144743368f78d9579a99cce175bd:packages/app/src/pages/layout.tsx:generic-api-key:965
+337fd144d2ba144743368f78d9579a99cce175bd:packages/app/src/pages/layout.tsx:generic-api-key:972
+337fd144d2ba144743368f78d9579a99cce175bd:packages/session-ui/src/components/tool-count-summary.tsx:generic-api-key:6

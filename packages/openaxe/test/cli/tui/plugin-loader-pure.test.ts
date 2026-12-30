@@ -1,4 +1,5 @@
-import { expect, spyOn, test } from "bun:test"
+import { spyOn, test } from "bun:test"
+import { expectRejects } from "../../fixture/expect"
 import fs from "fs/promises"
 import path from "path"
 import { pathToFileURL } from "url"
@@ -53,7 +54,7 @@ test("skips external tui plugins in pure mode", async () => {
 
   try {
     await TuiPluginRuntime.init({ api: createTuiPluginApi(), config })
-    expect(fs.readFile(tmp.extra.marker, "utf8")).rejects.toThrow()
+    await expectRejects(fs.readFile(tmp.extra.marker, "utf8"))
   } finally {
     await TuiPluginRuntime.dispose()
     cwd.mockRestore()

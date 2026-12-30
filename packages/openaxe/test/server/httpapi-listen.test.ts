@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
+import { expectRejects } from "../fixture/expect"
 import net from "node:net"
 import path from "node:path"
 import { pathToFileURL } from "node:url"
@@ -307,9 +308,9 @@ describe("HttpApi Server.listen", () => {
     const listener = await startListener()
     await withTimeout(listener.stop(), 10_000, "timed out waiting for graceful listener.stop()")
     await withTimeout(listener.stop(), 5_000, "timed out waiting for repeated graceful listener.stop()")
-    expect(
+    await expectRejects(
       fetch(new URL(PtyPaths.shells, listener.url), { signal: sigh(), headers: { authorization: authorization() } }),
-    ).rejects.toThrow()
+    )
   })
 
   test("default in-process handler does not emit Effect HTTP response logs", async () => {

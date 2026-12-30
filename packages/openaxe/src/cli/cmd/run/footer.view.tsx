@@ -366,6 +366,7 @@ export function RunFooterView(props: RunFooterViewProps) {
     onSubmit: props.onSubmit,
     onCycle: props.onCycle,
     onInterrupt: props.onInterrupt,
+    onQueuedOpen: openQueuedMenu,
     onEditorOpen: props.onEditorOpen,
     onInputClear: props.onInputClear,
     onExitRequest: props.onExitRequest,
@@ -470,7 +471,6 @@ export function RunFooterView(props: RunFooterViewProps) {
   // Consolidated effects - single effect instead of 6 separate ones
   createEffect(() => {
     // Effect 1: Request exit callback
-    console.log("render", Date.now())
     props.onRequestExit?.(composer.requestExit)
 
     // Effect 2: Auto-close subagent tab when session ends
@@ -679,24 +679,28 @@ export function RunFooterView(props: RunFooterViewProps) {
                             }}
                           />
                         </Match>
-                        <Match when={active().type === "permission"}>
+                      </Switch>
+                      <Show when={permission()}>
+                        {(value) => (
                           <RunPermissionBody
-                            request={permission()!.request}
+                            request={value().request}
                             theme={theme()}
                             block={block()}
                             diffStyle={props.diffStyle}
                             onReply={props.onPermissionReply}
                           />
-                        </Match>
-                        <Match when={active().type === "question"}>
+                        )}
+                      </Show>
+                      <Show when={question()}>
+                        {(value) => (
                           <RunQuestionBody
-                            request={question()!.request}
+                            request={value().request}
                             theme={theme()}
                             onReply={props.onQuestionReply}
                             onReject={props.onQuestionReject}
                           />
-                        </Match>
-                      </Switch>
+                        )}
+                      </Show>
                     </box>
                   </box>
                 </box>

@@ -20,6 +20,7 @@ import { RunFooterView } from "@/cli/cmd/run/footer.view"
 import { RunEntryContent } from "@/cli/cmd/run/scrollback.writer"
 import { RUN_THEME_FALLBACK, type RunTheme } from "@/cli/cmd/run/theme"
 import type {
+  FooterQueuedPrompt,
   FooterState,
   FooterSubagentState,
   FooterSubagentTab,
@@ -160,6 +161,7 @@ async function renderFooter(
     currentModel?: RunInput["model"]
     currentVariant?: string
     subagents?: FooterSubagentState
+    queuedPrompts?: FooterQueuedPrompt[]
     backgroundSubagents?: boolean
     width?: number
     height?: number
@@ -195,6 +197,7 @@ async function renderFooter(
           state={() => state}
           view={view}
           subagent={subagents}
+          queuedPrompts={() => input.queuedPrompts ?? []}
           theme={input.theme ?? (() => RUN_THEME_FALLBACK)}
           tuiConfig={config}
           backgroundSubagents={input.backgroundSubagents ?? true}
@@ -736,6 +739,26 @@ test("direct footer keeps leader variant binding inactive when leader is disable
   }
 })
 
+test("direct footer opens queued prompts panel from session.queued_prompts binding", async () => {
+  const app = await renderFooter({
+    tuiConfig: createTuiResolvedConfig({ keybinds: { session_queued_prompts: "ctrl+q" } }),
+    queuedPrompts: [{ messageID: "m-queued", partID: "p-queued", prompt: { text: "fix the auth test", parts: [] } }],
+  })
+
+  try {
+    await app.renderOnce()
+    expect(app.captureCharFrame()).not.toContain("Queued prompts")
+
+    app.mockInput.pressKey("q", { ctrl: true })
+    await app.renderOnce()
+
+    expect(app.captureCharFrame()).toContain("Queued prompts")
+    expect(app.captureCharFrame()).toContain("fix the auth test")
+  } finally {
+    app.cleanup()
+  }
+})
+
 test("direct footer submits slash autocomplete selections without dispatching shell completions", async () => {
   const submits: RunPrompt[] = []
   const app = await renderFooter({
@@ -996,7 +1019,7 @@ test("direct footer shows editable prompts and additional queued work while runn
     expect(frame).toContain("a-model-name-long-enough-to-force-responsive-truncation")
     expect(frame).toContain("3 queued")
     expect(frame).toContain("ctrl+b background")
-    expect(frame).toContain("ctrl+x q 3 queued")
+    expect(frame).toContain("ctrl+x Q")
     expect(frame).toContain("ctrl+x down subagents")
     expect(frame).toContain("ctrl+p cmd")
     expect(frame).toContain("a-model-name-long-enough-to-force-responsive-truncation")

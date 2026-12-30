@@ -133,9 +133,9 @@ describe("http-recorder", () => {
             transport: "http",
             request: {
               method: "POST",
-              url: "https://example.test/path?key=sk-123456789012345678901234",
+              url: "https://example.test/path?key=sk-123456789012345678901234", // gitleaks:allow trufflehog:ignore (synthetic detector fixture)
               headers: {},
-              body: JSON.stringify({ nested: "AIzaSyDHibiBRvJZLsFnPYPoiTwxY4ztQ55yqCE" }),
+              body: JSON.stringify({ nested: "AIzaSyDHibiBRvJZLsFnPYPoiTwxY4ztQ55yqCE" }), // gitleaks:allow trufflehog:ignore (synthetic detector fixture)
             },
             response: {
               status: 200,
@@ -156,7 +156,7 @@ describe("http-recorder", () => {
     expect(
       HttpRecorderInternal.secretFindings({
         version: 1,
-        metadata: { token: "sk-123456789012345678901234" },
+        metadata: { token: "sk-123456789012345678901234" }, // gitleaks:allow trufflehog:ignore (synthetic detector fixture)
         interactions: [],
       }),
     ).toEqual([{ path: "metadata.token", reason: "API key" }])
@@ -625,7 +625,7 @@ describe("http-recorder", () => {
     await run(
       Effect.gen(function* () {
         const exit = yield* Effect.exit(
-          post("https://example.test/echo?api_key=secret-value", { step: 3, token: "sk-123456789012345678901234" }),
+          post("https://example.test/echo?api_key=secret-value", { step: 3, token: "sk-123456789012345678901234" }), // gitleaks:allow trufflehog:ignore (synthetic detector fixture)
         )
         const message = failureText(exit)
         expect(message).toContain("url:")

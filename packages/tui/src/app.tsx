@@ -504,32 +504,20 @@ function App(props: { onSnapshot?: () => Promise<string[]>; pluginHost: TuiPlugi
     if (!terminalTitleEnabled() || Flag.OPENCODE_DISABLE_TERMINAL_TITLE) return
 
     const routeData = route.data
+    let title = "OpenAxe"
+    if (routeData.type === "session") {
+      const session = sync.session.get(routeData.sessionID)
+      if (session && !isDefaultTitle(session.title)) {
+        const sessionTitle = session.title.length > 40 ? session.title.slice(0, 37) + "..." : session.title
+        title = `AX | ${sessionTitle}`
+      }
+    } else if (routeData.type === "plugin") {
+      title = `AX | ${routeData.id}`
+    }
+
     clearTimeout(titleDebounce.current)
     titleDebounce.current = setTimeout(() => {
-      if (routeData.type === "home") {
-        renderer.setTerminalTitle("OpenAxe")
-        return
-      }
-
-      if (routeData.type === "session") {
-        const session = sync.session.get(routeData.sessionID)
-        if (!session || isDefaultTitle(session.title)) {
-          renderer.setTerminalTitle("OpenAxe")
-          return
-        }
-
-        const title = session.title.length > 40 ? session.title.slice(0, 37) + "..." : session.title
-        renderer.setTerminalTitle(`AX | ${title}`)
-        return
-      }
-
-      if (routeData.type === "plugin") {
-        renderer.setTerminalTitle(`AX | ${routeData.id}`)
-      }
-
-      if (routeData.type === "extensions") {
-        renderer.setTerminalTitle("OpenAxe")
-      }
+      renderer.setTerminalTitle(title)
     }, 100)
   })
 

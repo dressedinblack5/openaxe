@@ -1,4 +1,5 @@
 import { describe, test, expect } from "bun:test"
+import { expectRejects } from "../fixture/expect"
 import path from "path"
 import fs from "fs/promises"
 import { Filesystem } from "@/util/filesystem"
@@ -186,7 +187,7 @@ describe("filesystem", () => {
       await using tmp = await tmpdir()
       const filepath = path.join(tmp.path, "does-not-exist.txt")
 
-      expect(Filesystem.readText(filepath)).rejects.toThrow()
+      await expectRejects(Filesystem.readText(filepath))
     })
 
     test("reads UTF-8 content correctly", async () => {
@@ -215,14 +216,14 @@ describe("filesystem", () => {
       const filepath = path.join(tmp.path, "invalid.json")
       await fs.writeFile(filepath, "{ invalid json", "utf-8")
 
-      expect(Filesystem.readJson(filepath)).rejects.toThrow()
+      await expectRejects(Filesystem.readJson(filepath))
     })
 
     test("throws for non-existent file", async () => {
       await using tmp = await tmpdir()
       const filepath = path.join(tmp.path, "does-not-exist.json")
 
-      expect(Filesystem.readJson(filepath)).rejects.toThrow()
+      await expectRejects(Filesystem.readJson(filepath))
     })
 
     test("returns typed data", async () => {
@@ -257,7 +258,7 @@ describe("filesystem", () => {
       await using tmp = await tmpdir()
       const filepath = path.join(tmp.path, "does-not-exist.bin")
 
-      expect(Filesystem.readBytes(filepath)).rejects.toThrow()
+      await expectRejects(Filesystem.readBytes(filepath))
     })
   })
 

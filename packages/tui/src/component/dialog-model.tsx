@@ -26,6 +26,17 @@ import { go } from "fuzzysort"
 import { useConnected } from "./use-connected"
 import { useSync } from "../context/sync"
 
+export function formatContext(tokens: number | undefined) {
+  if (!tokens || tokens <= 0) return undefined
+  if (tokens >= 1_000_000) return `${Number((tokens / 1_000_000).toFixed(1))}M`
+  if (tokens >= 1_000) {
+    const k = Number((tokens / 1_000).toFixed(1))
+    if (k >= 1000) return `${Number((tokens / 1_000_000).toFixed(1))}M`
+    return `${k}K`
+  }
+  return String(tokens)
+}
+
 export function DialogModel(props: {
   providerID?: string
   onModelSelect?: (providerID: string, modelID: string) => void
@@ -61,7 +72,7 @@ export function DialogModel(props: {
             description: provider.name,
             category,
             disabled: provider.id === "opencode" && model.id.includes("-nano"),
-            footer: model.cost?.input === 0 && provider.id === "opencode" ? "Free" : undefined,
+            footer: formatContext(model.limit.context),
             onSelect: () => {
               onSelect(provider.id, model.id)
             },
@@ -97,7 +108,8 @@ export function DialogModel(props: {
           : undefined,
         category: connected() ? provider.name : undefined,
         disabled: provider.id === "opencode" && model.includes("-nano"),
-        footer: info.cost?.input === 0 && provider.id === "opencode" ? "Free" : undefined,
+        free: provider.id === "opencode" && info.cost?.input === 0,
+        footer: formatContext(info.limit.context),
         onSelect() {
           onSelect(provider.id, model)
         },
@@ -199,14 +211,13 @@ export function DialogModel(props: {
   )
 }
 
-export function sortModelOptions<T extends { footer?: string; releaseDate: string | number; title: string }>(
-  options: T[],
-  newestFirst: boolean,
-) {
+export function sortModelOptions<
+  T extends { footer?: string; free?: boolean; releaseDate: string | number; title: string },
+>(options: T[], newestFirst: boolean) {
   if (newestFirst) return sortBy(options, [(option) => option.releaseDate, "desc"], (option) => option.title)
   return sortBy(
     options,
-    (option) => option.footer !== "Free",
+    (option) => !option.free,
     [(option) => option.releaseDate, "desc"],
     (option) => option.title,
   )

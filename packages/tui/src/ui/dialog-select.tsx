@@ -202,9 +202,7 @@ export function DialogSelect<T>(props: DialogSelectProps<T>) {
     return grouped().flatMap(([_, options]) => options)
   })
 
-  const selectedFlatIndex = createMemo(() =>
-    Math.min(Math.max(store.selected, 0), Math.max(flat().length - 1, 0)),
-  )
+  const selectedFlatIndex = createMemo(() => Math.min(Math.max(store.selected, 0), Math.max(flat().length - 1, 0)))
 
   const optionWindow = createMemo(() => {
     const total = flat().length
@@ -676,7 +674,19 @@ export function DialogSelect<T>(props: DialogSelectProps<T>) {
                             <Option
                               title={option.title}
                               titleView={option.titleView}
-                              footer={flatten() ? (option.category ?? option.footer) : option.footer}
+                              footer={
+                                flatten() && option.category ? (
+                                  option.footer ? (
+                                    <>
+                                      {option.category} · {option.footer}
+                                    </>
+                                  ) : (
+                                    option.category
+                                  )
+                                ) : (
+                                  option.footer
+                                )
+                              }
                               titleWidth={option.titleWidth}
                               truncateTitle={option.truncateTitle}
                               description={option.description !== category ? option.description : undefined}

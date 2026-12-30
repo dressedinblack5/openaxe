@@ -1,4 +1,5 @@
 import { runtimeModules } from "@opentui/keymap/runtime-modules"
+import * as keymapSolid from "@opentui/keymap/solid"
 import { ensureRuntimePluginSupport } from "@opentui/solid/runtime-plugin-support/configure"
 import {
   type TuiDispose,
@@ -46,7 +47,8 @@ import { RuntimeFlags } from "@/effect/runtime-flags"
 import { Effect } from "effect"
 import { createPluginRuntime, type PluginRuntime, type TuiPluginHost } from "@opencode-ai/tui/plugin/runtime"
 
-ensureRuntimePluginSupport({ additional: runtimeModules })
+// @opentui/keymap's lazy solid loader imports the same specifier the runtime plugin intercepts, deadlocking on first use.
+ensureRuntimePluginSupport({ additional: { ...runtimeModules, "@opentui/keymap/solid": keymapSolid } })
 
 type PluginLoad = {
   options: ConfigPluginV1.Options | undefined
@@ -664,7 +666,11 @@ function applyInitialPluginEnabledState(state: RuntimeState, config: TuiConfig.R
   }
 }
 
-async function resolveExternalPlugins(list: ConfigPlugin.Origin[], wait: () => Promise<void>, allowlist?: PluginAllowlist) {
+async function resolveExternalPlugins(
+  list: ConfigPlugin.Origin[],
+  wait: () => Promise<void>,
+  allowlist?: PluginAllowlist,
+) {
   return PluginLoader.loadExternal({
     items: list,
     kind: "tui",

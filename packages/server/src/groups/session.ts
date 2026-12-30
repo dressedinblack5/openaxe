@@ -195,6 +195,36 @@ export const SessionGroup = HttpApiGroup.make("server.session")
       ),
   )
   .add(
+    HttpApiEndpoint.get("session.pending", "/api/session/:sessionID/pending", {
+      params: { sessionID: SessionV2.ID },
+      success: Schema.Struct({ data: Schema.Array(SessionInput.Admitted) }),
+      error: httpError([SessionNotFoundError]),
+    })
+      .middleware(SessionLocationMiddleware)
+      .annotateMerge(
+        OpenApi.annotations({
+          identifier: "v2.session.pending",
+          summary: "List pending prompts",
+          description: "List session inputs admitted but not yet promoted to a visible message, in admission order.",
+        }),
+      ),
+  )
+  .add(
+    HttpApiEndpoint.delete("session.withdraw", "/api/session/:sessionID/pending/:messageID", {
+      params: { sessionID: SessionV2.ID, messageID: SessionMessage.ID },
+      success: HttpApiSchema.NoContent,
+      error: httpError([SessionNotFoundError, InvalidRequestError]),
+    })
+      .middleware(SessionLocationMiddleware)
+      .annotateMerge(
+        OpenApi.annotations({
+          identifier: "v2.session.withdraw",
+          summary: "Withdraw pending prompt",
+          description: "Withdraw an admitted but not yet promoted prompt. A concurrent promotion makes this a no-op.",
+        }),
+      ),
+  )
+  .add(
     HttpApiEndpoint.post("session.compact", "/api/session/:sessionID/compact", {
       params: { sessionID: SessionV2.ID },
       success: HttpApiSchema.NoContent,

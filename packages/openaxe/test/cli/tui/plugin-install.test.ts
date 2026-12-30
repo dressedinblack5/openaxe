@@ -1,4 +1,5 @@
 import { expect, spyOn, test } from "bun:test"
+import { expectRejects } from "../../fixture/expect"
 import fs from "fs/promises"
 import path from "path"
 import { pathToFileURL } from "url"
@@ -76,9 +77,9 @@ test("installs plugin without loading it", async () => {
       tui: true,
     })
 
-    expect(fs.readFile(tmp.extra.marker, "utf8")).rejects.toThrow()
-    expect(TuiPluginRuntime.addPlugin(tmp.extra.spec)).resolves.toBe(true)
-    expect(fs.readFile(tmp.extra.marker, "utf8")).resolves.toBe("loaded")
+    await expectRejects(fs.readFile(tmp.extra.marker, "utf8"))
+    expect(await TuiPluginRuntime.addPlugin(tmp.extra.spec)).toBe(true)
+    expect(await fs.readFile(tmp.extra.marker, "utf8")).toBe("loaded")
   } finally {
     await TuiPluginRuntime.dispose()
     cwd.mockRestore()

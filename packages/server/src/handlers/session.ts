@@ -6,6 +6,7 @@ import { SessionsCursor } from "../groups/session"
 import {
   ConflictError,
   InvalidCursorError,
+  InvalidRequestError,
   ServiceUnavailableError,
   SessionNotFoundError,
   UnknownError,
@@ -155,6 +156,48 @@ export const SessionHandler = HttpApiBuilder.group(Api, "server.session", (handl
                 ),
               ),
           }
+        }),
+      )
+      .handle(
+        "session.pending",
+        Effect.fn(function* (ctx) {
+          return {
+            data: yield* session.pendingPrompts(ctx.params.sessionID).pipe(
+              Effect.catchTag("Session.NotFoundError", (error) =>
+                Effect.fail(
+                  new SessionNotFoundError({
+                    sessionID: error.sessionID,
+                    message: `Session not found: ${error.sessionID}`,
+                  }),
+                ),
+              ),
+            ),
+          }
+        }),
+      )
+      .handle(
+        "session.withdraw",
+        Effect.fn(function* (ctx) {
+          const withdrawn = yield* session
+            .withdrawPrompt({ sessionID: ctx.params.sessionID, messageID: ctx.params.messageID })
+            .pipe(
+              Effect.catchTag("Session.NotFoundError", (error) =>
+                Effect.fail(
+                  new SessionNotFoundError({
+                    sessionID: error.sessionID,
+                    message: `Session not found: ${error.sessionID}`,
+                  }),
+                ),
+              ),
+            )
+          if (!withdrawn) {
+            yield* Effect.fail(
+              new InvalidRequestError({
+                message: `Prompt ${ctx.params.messageID} is not pending or could not be withdrawn`,
+              }),
+            )
+          }
+          return HttpApiSchema.NoContent.make()
         }),
       )
       .handle(

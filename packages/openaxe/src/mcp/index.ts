@@ -20,6 +20,7 @@ import { Config } from "@/config/config"
 import { Plugin } from "@/plugin"
 import { ConfigMCPV1 } from "@opencode-ai/core/v1/config/mcp"
 import { InstallationVersion } from "@opencode-ai/core/installation/version"
+import { Flag } from "@opencode-ai/core/flag/flag"
 import { withTimeout } from "@/util/timeout"
 import { FSUtil } from "@opencode-ai/core/fs-util"
 import { McpOAuthProvider, OAUTH_CALLBACK_PATH } from "./oauth-provider"
@@ -140,10 +141,11 @@ function isMcpConfigured(entry: McpEntry): entry is ConfigMCPV1.Info {
 
 function getMcpServers(mcp: unknown): Record<string, McpEntry> {
   if (!mcp || typeof mcp !== "object") return {}
+  // Copy: callers (codegraph injection) mutate the result and must not alter cached cfg.mcp.
   if ("servers" in mcp && mcp.servers && typeof mcp.servers === "object") {
-    return mcp.servers as Record<string, McpEntry>
+    return { ...(mcp.servers as Record<string, McpEntry>) }
   }
-  return mcp as Record<string, McpEntry>
+  return { ...(mcp as Record<string, McpEntry>) }
 }
 
 function mcpFingerprint(mcp: unknown): string {
@@ -176,6 +178,8 @@ interface State {
   defs: Record<string, MCPToolDef[]>
   instructions: Record<string, string>
   connecting: Set<string>
+  disposed: boolean
+  pending: Set<StdioClientTransport>
 }
 
 export interface ServerInstructions {
@@ -392,14 +396,14 @@ function sanitizeEnv(env: NodeJS.ProcessEnv): Record<string, string> {
 const connectLocal = Effect.fn("MCP.connectLocal")(function* (
       key: string,
       mcp: ConfigMCPV1.Info & { type: "local" },
+      pending?: Set<StdioClientTransport>,
     ) {
       let command = mcp.command
       if (key === "codegraph") {
         const runtime = yield* Codegraph.ensureCodegraphRuntime().pipe(
-          Effect.catch((error) => {
-            Effect.logWarning("codegraph runtime unavailable", { error: String(error) }).pipe(Effect.runFork)
-            return Effect.succeed(undefined)
-          }),
+          Effect.catch((error) =>
+            Effect.logWarning("codegraph runtime unavailable", { error: String(error) }).pipe(Effect.as(undefined)),
+          ),
         )
         if (runtime) command = [...runtime, "serve", "--mcp"]
       }
@@ -424,6 +428,7 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
         },
       })
 
+      pending?.add(transport)
       const connectTimeout = mcp.timeout ?? DEFAULT_TIMEOUT
       return yield* connectTransport(transport, connectTimeout).pipe(
         Effect.map((client): { client: MCPClient | undefined; status: Status } => ({
@@ -432,14 +437,16 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
         })),
         Effect.catch((error): Effect.Effect<{ client: MCPClient | undefined; status: Status }> => {
           const msg = error instanceof Error ? error.message : String(error)
-          Effect.logError("MCP connectLocal failed", { key, type: mcp.type, error: msg }).pipe(Effect.runFork)
-          return Effect.succeed({ client: undefined, status: { status: "failed", error: msg } })
+          return Effect.logError("MCP connectLocal failed", { key, type: mcp.type, error: msg }).pipe(
+            Effect.as({ client: undefined, status: { status: "failed", error: msg } }),
+          )
         }),
+        Effect.ensuring(Effect.sync(() => pending?.delete(transport))),
       )
     })
 
     const create = Effect.fn("MCP.create")(
-      function* (key: string, mcp: ConfigMCPV1.Info) {
+      function* (key: string, mcp: ConfigMCPV1.Info, pending?: Set<StdioClientTransport>) {
         if (mcp.enabled === false) {
           return DISABLED_RESULT
         }
@@ -447,7 +454,7 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
         const { client: mcpClient, status } =
           mcp.type === "remote"
             ? yield* connectRemote(key, mcp as ConfigMCPV1.Info & { type: "remote" })
-            : yield* connectLocal(key, mcp as ConfigMCPV1.Info & { type: "local" })
+            : yield* connectLocal(key, mcp as ConfigMCPV1.Info & { type: "local" }, pending)
 
         if (!mcpClient) {
           if (status.status !== "connected" && status.status !== "disabled") {
@@ -507,6 +514,21 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
       Effect.scoped,
       Effect.catch(() => Effect.succeed([] as number[])),
     )
+
+    const closeProcess = Effect.fnUntraced(function* (client: MCPClient) {
+      const pid = client.transport instanceof StdioClientTransport ? client.transport.pid : null
+      if (typeof pid === "number") {
+        const pids = yield* descendants(pid)
+        for (const dpid of pids) {
+          try {
+            process.kill(dpid, "SIGTERM")
+          } catch {
+            // cleanup is best-effort, process may already be gone
+          }
+        }
+      }
+      yield* Effect.tryPromise(() => client.close()).pipe(Effect.ignore)
+    })
 
     function watch(s: State, name: string, client: MCPClient, bridge: EffectBridge.Shape, timeout?: number) {
       client.onclose = () => {
@@ -582,7 +604,7 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
           existingCodegraph.type === "local" &&
           existingCodegraph.enabled === false &&
           existingCodegraph.command[0] === "codegraph"
-        if ((!isMcpConfigured(existingCodegraph) && !mcpConfigured) || probeFailed) {
+        if (!Flag.OPENCODE_PURE && ((!isMcpConfigured(existingCodegraph) && !mcpConfigured) || probeFailed)) {
           servers.codegraph = {
             type: "local",
             command: Codegraph.resolveCodegraphCommandSync() ?? ["codegraph", "serve", "--mcp"],
@@ -597,6 +619,8 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
           defs: {},
           instructions: {},
           connecting: new Set(),
+          disposed: false,
+          pending: new Set(),
         }
 
         // Record configs as pending; actual connects happen eagerly below,
@@ -626,29 +650,19 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
 
         yield* Effect.addFinalizer(() =>
           Effect.gen(function* () {
+            s.disposed = true
+            const pending = [...s.pending]
+            s.pending.clear()
             const clients = Object.values(s.clients)
             s.clients = {}
             s.defs = {}
             s.instructions = {}
             yield* Effect.forEach(
-              clients,
-              (client) =>
-                Effect.gen(function* () {
-                  const pid = client.transport instanceof StdioClientTransport ? client.transport.pid : null
-                  if (typeof pid === "number") {
-                    const pids = yield* descendants(pid)
-                    for (const dpid of pids) {
-                      try {
-                        process.kill(dpid, "SIGTERM")
-                      } catch {
-                        // cleanup is best-effort, process may already be gone
-                      }
-                    }
-                  }
-                  yield* Effect.tryPromise(() => client.close()).pipe(Effect.ignore)
-                }),
+              pending,
+              (transport) => Effect.tryPromise(() => transport.close()).pipe(Effect.ignore),
               { concurrency: "unbounded" },
             )
+            yield* Effect.forEach(clients, closeProcess, { concurrency: "unbounded" })
             pendingOAuthTransports.clear()
           }),
         )
@@ -710,7 +724,13 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
       const mcp = s.config[name]
       if (!mcp) return
       s.connecting.add(name)
-      const result = yield* create(name, mcp).pipe(Effect.ensuring(Effect.sync(() => s.connecting.delete(name))))
+      const result = yield* create(name, mcp, s.pending).pipe(Effect.ensuring(Effect.sync(() => s.connecting.delete(name))))
+      // State may have been invalidated while the connect was in flight; the
+      // finalizer already ran, so close the orphaned client instead of leaking it.
+      if (s.disposed) {
+        if (result.mcpClient) yield* closeProcess(result.mcpClient)
+        return
+      }
       s.status[name] = result.status
       if (result.mcpClient) {
         s.clients[name] = result.mcpClient
@@ -782,7 +802,11 @@ const connectLocal = Effect.fn("MCP.connectLocal")(function* (
 
     const createAndStore = Effect.fn("MCP.createAndStore")(function* (name: string, mcp: ConfigMCPV1.Info) {
       const s = yield* InstanceState.get(state)
-      const result = yield* create(name, mcp)
+      const result = yield* create(name, mcp, s.pending)
+      if (s.disposed) {
+        if (result.mcpClient) yield* closeProcess(result.mcpClient)
+        return result.status
+      }
 
       s.status[name] = result.status
       if (!result.mcpClient) {

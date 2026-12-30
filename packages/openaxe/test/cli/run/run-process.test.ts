@@ -8,6 +8,11 @@ import { Effect } from "effect"
 import { reply } from "../../lib/llm-server"
 import { cliIt } from "../../lib/cli-process"
 
+// First spawn on CI pays the full TS-transpile cost (~90s observed); warm
+// spawns take seconds. The harness kill timeout is 240s on CI, so the test
+// deadline must exceed it or bun:test aborts the test mid-spawn.
+const timeoutMs = process.env.CI ? 300_000 : 120_000
+
 describe("opencode run (non-interactive subprocess)", () => {
   // Happy path: prompt completes, output reaches stdout, process exits 0.
   // If this fails, all the others likely will too — debug here first.
@@ -20,7 +25,7 @@ describe("opencode run (non-interactive subprocess)", () => {
         opencode.expectExit(result, 0)
         expect(result.stdout).toBe("hello from the test llm\n")
       }),
-    120_000,
+    timeoutMs,
   )
 
   cliIt.concurrent(
@@ -42,7 +47,7 @@ describe("opencode run (non-interactive subprocess)", () => {
         opencode.expectExit(result, 0)
         expect(result.stdout).toBe("before tool\nafter tool\n")
       }),
-    120_000,
+    timeoutMs,
   )
 
   cliIt.concurrent(
@@ -59,7 +64,7 @@ describe("opencode run (non-interactive subprocess)", () => {
         opencode.expectExit(plain, 0)
         expect(plain.stdout).toBe("visible\n")
       }),
-    120_000,
+    timeoutMs,
   )
 
   // Regression for #27371: an unknown model used to hang the process forever
@@ -100,7 +105,7 @@ describe("opencode run (non-interactive subprocess)", () => {
         expect(result.stdout).toBe("partial response\n")
         expect(result.stderr).not.toContain("upstream provider exploded mid-stream")
       }),
-    120_000,
+    timeoutMs,
   )
 
   // --format json puts one JSON object per line on stdout for each emitted
@@ -210,7 +215,7 @@ describe("opencode run (non-interactive subprocess)", () => {
             .every((line) => line.startsWith("{")),
         ).toBe(true)
       }),
-    120_000,
+    timeoutMs,
   )
 
   cliIt.concurrent(
@@ -275,7 +280,7 @@ describe("opencode run (non-interactive subprocess)", () => {
         expect(explicitlyDenied.stdout).toContain("continued after explicit denial")
         expect(yield* Effect.promise(() => Bun.file(`${home}/explicitly-denied`).exists())).toBe(false)
       }),
-    120_000,
+    timeoutMs,
   )
 
   cliIt.live(

@@ -47,6 +47,8 @@ const cli = yargs(args)
     if (opts.logLevel) process.env.OPENCODE_LOG_LEVEL = opts.logLevel
     if (opts.pure) {
       process.env.OPENCODE_PURE = "1"
+    } else if (opts.pure === false) {
+      delete process.env.OPENCODE_PURE
     }
 
     const { Heap } = await import("./cli/heap")
@@ -147,7 +149,7 @@ const cli = yargs(args)
     ),
   )
   .command(
-    lazyCommand("export [sessionID]", "export session data as JSON", undefined, () =>
+    lazyCommand("export [sessionID]", "export session data as JSON or Markdown", undefined, () =>
       import("./cli/cmd/export").then((m) => m.ExportCommand),
     ),
   )
@@ -178,6 +180,14 @@ const cli = yargs(args)
   )
   .command(lazyCommand("db", "database tools", undefined, () => import("./cli/cmd/db").then((m) => m.DbCommand)))
   .fail((msg, err) => {
+    if (
+      args.includes("--mini") &&
+      args.includes("run") &&
+      (msg?.startsWith("Unknown argument") || msg?.startsWith("Not enough non-option arguments"))
+    ) {
+      UI.error("--mini must be used without the run subcommand")
+      process.exit(1)
+    }
     if (
       msg?.startsWith("Unknown argument") ||
       msg?.startsWith("Not enough non-option arguments") ||
@@ -212,5 +222,5 @@ try {
   process.exitCode = 1
 } finally {
   await report().catch(() => {})
-  process.exit()
+  process.exit(process.exitCode ?? 0)
 }

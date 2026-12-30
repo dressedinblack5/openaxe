@@ -81,11 +81,18 @@ export interface EventsInput {
   readonly after?: number
 }
 
+export interface WithdrawPromptInput {
+  readonly sessionID: ID
+  readonly messageID: MessageID
+}
+
 export interface Interface {
   readonly create: (input: CreateInput) => Effect.Effect<Info>
   readonly get: (sessionID: ID) => Effect.Effect<Info, NotFoundError>
   readonly list: (input?: ListInput) => Effect.Effect<Info[]>
   readonly prompt: (input: PromptInput) => Effect.Effect<Admission, NotFoundError | PromptConflictError>
+  readonly pendingPrompts: (sessionID: ID) => Effect.Effect<Admission[], NotFoundError>
+  readonly withdrawPrompt: (input: WithdrawPromptInput) => Effect.Effect<boolean, NotFoundError>
   readonly switchModel: (input: SwitchModelInput) => Effect.Effect<void, NotFoundError>
   /** Interrupt the active V2 execution chain for one Session on this process. Interrupting an idle or missing Session is a no-op. */
   readonly interrupt: (sessionID: ID) => Effect.Effect<void>

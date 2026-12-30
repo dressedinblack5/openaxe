@@ -201,6 +201,11 @@ export const reduceEvent: SessionDataReducer = (state, event) => {
       break
     }
 
+    case "session.next.prompt.withdrawn": {
+      // Prompt withdrawn before promotion
+      break
+    }
+
     case "session.next.context.updated": {
       // Context updated
       break
