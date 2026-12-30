@@ -37,6 +37,11 @@ export function createAcpClient(acp: AcpHandle): AcpClient {
   const state = { nextId: 1 }
   const pending: unknown[] = []
 
+  // Total bound on a single request: without it a deadlocked ACP method
+  // hangs until the bun:test deadline (and past it, via cleanup) with no
+  // indication of which method never answered.
+  const requestTimeoutMs = process.env.CI ? 120_000 : 60_000
+
   const request = <T>(method: string, params?: unknown) =>
     Effect.gen(function* () {
       const id = state.nextId++
@@ -52,7 +57,12 @@ export function createAcpClient(acp: AcpHandle): AcpClient {
           return pending.splice(pendingIdx, 1)[0] as JsonRpcResponse<T>
         }
 
-        const received = yield* acp.receive.pipe(Effect.timeout(Duration.seconds(300)))
+        const received = yield* acp.receive.pipe(
+          Effect.timeoutOrElse({
+            duration: Duration.millis(requestTimeoutMs),
+            orElse: () => Effect.fail(new Error(`acp request "${method}" timed out after ${requestTimeoutMs}ms`)),
+          }),
+        )
         if (isJsonRpcResponse<T>(received) && received.id === id) return received
         pending.push(received)
       }

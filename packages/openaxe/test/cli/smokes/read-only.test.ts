@@ -18,6 +18,11 @@ import { describe, expect } from "bun:test"
 import { Effect } from "effect"
 import { cliIt } from "../../lib/cli-process"
 
+// First spawns on CI pay the full TS-transpile cost (~90s observed); warm
+// spawns take ~3s. The harness kill timeout is 240s on CI, so the test
+// deadline must exceed it or bun:test aborts the test mid-spawn.
+const timeoutMs = process.env.CI ? 300_000 : 60_000
+
 describe("opencode read-only commands (smoke)", () => {
   // `mcp list` reads MCP server config and pings each one. With the empty
   // OPENCODE_CONFIG_CONTENT={} we provide, no servers should be configured
@@ -29,7 +34,7 @@ describe("opencode read-only commands (smoke)", () => {
         const r = yield* opencode.spawn(["mcp", "list"])
         opencode.expectExit(r, 0, "mcp list")
       }),
-    60_000,
+    timeoutMs,
   )
 
   // `providers list` enumerates credentials + env-resolved providers.
@@ -46,7 +51,7 @@ describe("opencode read-only commands (smoke)", () => {
         opencode.expectExit(r, 0, "providers list")
         expect(r.stdout).toContain("Credentials")
       }),
-    60_000,
+    timeoutMs,
   )
 
   // `models` lists models from configured providers. Our test/test-model
@@ -59,7 +64,7 @@ describe("opencode read-only commands (smoke)", () => {
         opencode.expectExit(r, 0, "models")
         expect(r.stdout).toContain("test/test-model")
       }),
-    60_000,
+    timeoutMs,
   )
 
   // `agent list` walks the agent config. Empty config means no agents
@@ -72,7 +77,7 @@ describe("opencode read-only commands (smoke)", () => {
         const r = yield* opencode.spawn(["agent", "list"])
         opencode.expectExit(r, 0, "agent list")
       }),
-    60_000,
+    timeoutMs,
   )
 
   // `session list` reads the session DB. Fresh OPENCODE_TEST_HOME means
@@ -84,7 +89,7 @@ describe("opencode read-only commands (smoke)", () => {
         const r = yield* opencode.spawn(["session", "list"])
         opencode.expectExit(r, 0, "session list")
       }),
-    60_000,
+    timeoutMs,
   )
 
   // `stats` aggregates token usage from the session DB. Empty DB → all zeros.
@@ -95,7 +100,7 @@ describe("opencode read-only commands (smoke)", () => {
         const r = yield* opencode.spawn(["stats"])
         opencode.expectExit(r, 0, "stats")
       }),
-    60_000,
+    timeoutMs,
   )
 
   // `db path` prints the DB file location. Under harness isolation the DB
@@ -110,6 +115,6 @@ describe("opencode read-only commands (smoke)", () => {
         opencode.expectExit(r, 0, "db path")
         expect(r.stdout.trim()).toMatch(/^(:memory:|[/\\].+\.(db|sqlite|sqlite3))$/i)
       }),
-    60_000,
+    timeoutMs,
   )
 })
